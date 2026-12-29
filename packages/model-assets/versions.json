@@ -1,0 +1,32 @@
+{
+  "schemaVersion": "1.0.0",
+  "modelVersion": "0.1.0-initial",
+  "baseModel": "YOLO11n",
+  "preprocess": {
+    "inputWidth": 640,
+    "inputHeight": 640,
+    "letterboxPaddingColor": [114, 114, 114],
+    "normalizeRange": [0, 1],
+    "nmsInGraph": false
+  },
+  "variants": {
+    "fp16": {
+      "filename": "mahjong-yolo11n-fp16.onnx",
+      "precision": "fp16",
+      "recommendedBackend": "webgpu"
+    },
+    "fp32": {
+      "filename": "mahjong-yolo11n-fp32.onnx",
+      "precision": "fp32",
+      "recommendedBackend": "wasm"
+    }
+  },
+  "attribution": {
+    "datasetName": "majmaster/master-oez61",
+    "datasetVersion": "v7",
+    "author": "majmaster",
+    "url": "https://universe.roboflow.com/majmaster/master-oez61",
+    "license": "CC BY 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by/4.0/"
+  }
+}

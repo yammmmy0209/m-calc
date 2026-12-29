@@ -467,12 +467,12 @@ export function HandReviewStep({
             {/* 横1列手牌表示（門前牌 ＋ 少し空けて右端にあがり牌） */}
             <div
               data-testid="hand-single-row"
-              className="flex flex-nowrap items-end gap-0.5 overflow-x-auto pt-2 pb-5"
+              className="flex flex-nowrap items-end gap-0.5 overflow-x-auto px-1.5 pt-2 pb-5"
             >
               {hand.closedTiles.map((item, idx) => (
                 <div
                   key={item.id}
-                  className="flex-1 min-w-[20px] max-w-[38px]"
+                  className="flex-1 min-w-[18px] max-w-[38px]"
                 >
                   <MahjongTile
                     tile={item.tile}
@@ -495,7 +495,7 @@ export function HandReviewStep({
 
               {/* 右端のあがり牌スロット（強調枠＋「あがり」バッジ） */}
               {hand.winTile !== null ? (
-                <div className="relative ml-1.5 flex-1 min-w-[20px] max-w-[38px]">
+                <div className="relative ml-1.5 flex-1 min-w-[18px] max-w-[38px]">
                   <MahjongTile
                     tile={hand.winTile.tile}
                     fluid
@@ -505,7 +505,7 @@ export function HandReviewStep({
                     ariaLabel={`あがり牌 ${getTileName(hand.winTile.tile)}（タップして修正）`}
                     onClick={() => setPickerTarget({ kind: 'win' })}
                   />
-                  <span className="pointer-events-none absolute -bottom-4 left-1/2 -translate-x-1/2 whitespace-nowrap rounded bg-amber-500 px-1 text-[9px] leading-tight font-extrabold text-white">
+                  <span className="pointer-events-none absolute -bottom-4 left-1/2 -translate-x-1/2 whitespace-nowrap rounded bg-amber-500 px-1 text-[8px] leading-tight font-extrabold text-white">
                     あがり
                   </span>
                 </div>
@@ -514,10 +514,10 @@ export function HandReviewStep({
                   type="button"
                   onClick={() => setPickerTarget({ kind: 'win' })}
                   aria-label="あがり牌を選択"
-                  className="relative ml-1.5 flex aspect-[60/84] flex-1 min-w-[20px] max-w-[38px] items-center justify-center rounded-md border-2 border-dashed border-amber-400 bg-amber-50 text-[10px] font-bold text-amber-800"
+                  className="relative ml-1.5 flex aspect-[60/84] flex-1 min-w-[18px] max-w-[38px] items-center justify-center rounded-md border-2 border-dashed border-amber-400 bg-amber-50 text-[10px] font-bold text-amber-800"
                 >
                   ＋
-                  <span className="pointer-events-none absolute -bottom-4 left-1/2 -translate-x-1/2 whitespace-nowrap rounded bg-amber-400 px-1 text-[9px] leading-tight font-extrabold text-amber-950">
+                  <span className="pointer-events-none absolute -bottom-4 left-1/2 -translate-x-1/2 whitespace-nowrap rounded bg-amber-400 px-1 text-[8px] leading-tight font-extrabold text-amber-950">
                     あがり
                   </span>
                 </button>

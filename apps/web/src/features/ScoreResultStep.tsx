@@ -112,16 +112,20 @@ export function ScoreResultStep({
       <section className="overflow-hidden rounded-3xl bg-gradient-to-br from-emerald-900 via-emerald-800 to-teal-900 p-5 text-white shadow-xl">
         <div className="mb-3 flex flex-wrap items-center gap-2">
           <span className="rounded-full bg-amber-400 px-3 py-1 text-xs font-extrabold text-slate-950">
-            {result.rankLabel !== '' ? result.rankLabel : `${result.han}翻 ${result.fu}符`}
+            {result.rank !== 'normal' && result.rankLabel !== ''
+              ? result.rankLabel
+              : `${result.han}翻 ${result.fu}符`}
           </span>
           <span className="rounded-full bg-white/15 px-2.5 py-1 text-xs font-bold text-emerald-100">
             {context.isDealer ? '親' : '子'}・{context.winType === 'tsumo' ? 'ツモ' : 'ロン'}
           </span>
-          <span className="rounded-full bg-white/15 px-2.5 py-1 text-xs font-bold text-emerald-100">
-            {result.isYakuman
-              ? `役満${result.yakumanMultiplier > 1 ? ` ×${result.yakumanMultiplier}` : ''}`
-              : `${result.han}翻 ${result.fu}符`}
-          </span>
+          {result.rank !== 'normal' && (
+            <span className="rounded-full bg-white/15 px-2.5 py-1 text-xs font-bold text-emerald-100">
+              {result.isYakuman
+                ? `役満${result.yakumanMultiplier > 1 ? ` ×${result.yakumanMultiplier}` : ''}`
+                : `${result.han}翻 ${result.fu}符`}
+            </span>
+          )}
         </div>
 
         <p className="text-xs font-bold text-emerald-200">
@@ -137,41 +141,41 @@ export function ScoreResultStep({
         {/* 誰がいくら払うかの明確な内訳カード */}
         <div className="mt-4 grid grid-cols-1 gap-2 rounded-2xl bg-black/25 p-3.5">
           {context.winType === 'ron' && payment.ronPay !== undefined ? (
-            <div className="flex items-center justify-between">
+            <div className="flex items-center justify-between gap-2">
               <span className="text-sm font-bold text-emerald-100">
                 放銃した相手から
               </span>
-              <span className="text-xl font-black text-amber-300">
+              <span className="shrink-0 whitespace-nowrap text-xl font-black text-amber-300">
                 {formatNumber(payment.ronPay)} 点
               </span>
             </div>
           ) : context.isDealer && payment.nonDealerPay !== undefined ? (
-            <div className="flex items-center justify-between">
+            <div className="flex items-center justify-between gap-2">
               <span className="text-sm font-bold text-emerald-100">
                 子 {payment.nonDealerPayerCount ?? (rule.playerCount - 1)} 人から各自
               </span>
-              <span className="text-xl font-black text-amber-300">
+              <span className="shrink-0 whitespace-nowrap text-xl font-black text-amber-300">
                 {formatNumber(payment.nonDealerPay)} 点 オール
               </span>
             </div>
           ) : (
             <>
               {payment.nonDealerPay !== undefined && (
-                <div className="flex items-center justify-between">
+                <div className="flex items-center justify-between gap-2">
                   <span className="text-sm font-bold text-emerald-100">
                     子 {payment.nonDealerPayerCount ?? (rule.playerCount - 2)} 人から各自
                   </span>
-                  <span className="text-lg font-black text-amber-300">
+                  <span className="shrink-0 whitespace-nowrap text-lg font-black text-amber-300">
                     {formatNumber(payment.nonDealerPay)} 点
                   </span>
                 </div>
               )}
               {payment.dealerPay !== undefined && (
-                <div className="flex items-center justify-between border-t border-white/15 pt-2">
+                <div className="flex items-center justify-between gap-2 border-t border-white/15 pt-2">
                   <span className="text-sm font-bold text-emerald-100">
                     親（東家）から
                   </span>
-                  <span className="text-lg font-black text-amber-300">
+                  <span className="shrink-0 whitespace-nowrap text-lg font-black text-amber-300">
                     {formatNumber(payment.dealerPay)} 点
                   </span>
                 </div>
@@ -179,13 +183,13 @@ export function ScoreResultStep({
             </>
           )}
 
-          <div className="mt-1 flex items-center justify-between border-t border-white/20 pt-2.5">
+          <div className="mt-1 flex items-center justify-between gap-2 border-t border-white/20 pt-2.5">
             <span className="text-xs font-semibold text-emerald-200">
               あなたの合計獲得点
               {(payment.honbaBonus > 0 || payment.riichiBonus > 0) &&
                 `（本場・供託込み）`}
             </span>
-            <span className="text-lg font-extrabold text-white">
+            <span className="shrink-0 whitespace-nowrap text-lg font-extrabold text-white">
               ＋{formatNumber(payment.totalPoints)} 点
             </span>
           </div>
@@ -195,14 +199,14 @@ export function ScoreResultStep({
       {/* 手牌サマリー */}
       <section className="rounded-3xl border border-slate-200 bg-white px-3 py-3.5 shadow-sm">
         <p className="mb-2 text-xs font-bold text-slate-500">計算した手牌</p>
-        <div className="flex flex-nowrap items-end gap-0.5 overflow-x-auto pb-1">
+        <div className="flex flex-nowrap items-end gap-0.5 overflow-x-auto px-1.5 pt-1 pb-1">
           {hand.closedTiles.map((t) => (
-            <div key={t.id} className="flex-1 min-w-[20px] max-w-[30px]">
+            <div key={t.id} className="flex-1 min-w-[18px] max-w-[30px]">
               <MahjongTile tile={t.tile} fluid />
             </div>
           ))}
           {hand.winTile !== null && (
-            <div className="ml-1.5 flex-1 min-w-[20px] max-w-[30px]">
+            <div className="ml-1.5 flex-1 min-w-[18px] max-w-[30px]">
               <MahjongTile tile={hand.winTile.tile} fluid isWinTile />
             </div>
           )}

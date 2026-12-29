@@ -125,11 +125,11 @@ export function ScoreResultStep({
         </div>
 
         <p className="text-xs font-bold text-emerald-200">
-          そのまま言える申告フレーズ
+          申告フレーズ
         </p>
         <p
           data-testid="declaration-text"
-          className="mt-1 text-2xl leading-snug font-black tracking-tight text-white"
+          className="mt-1 text-3xl leading-snug font-black tracking-tight text-white"
         >
           {payment.declarationText}
         </p>
@@ -193,21 +193,23 @@ export function ScoreResultStep({
       </section>
 
       {/* 手牌サマリー */}
-      <section className="rounded-3xl border border-slate-200 bg-white p-3.5 shadow-sm">
+      <section className="rounded-3xl border border-slate-200 bg-white px-3 py-3.5 shadow-sm">
         <p className="mb-2 text-xs font-bold text-slate-500">計算した手牌</p>
-        <div className="flex flex-wrap items-end gap-1">
+        <div className="flex flex-nowrap items-end gap-0.5 overflow-x-auto pb-1">
           {hand.closedTiles.map((t) => (
-            <MahjongTile key={t.id} tile={t.tile} size="xs" />
+            <div key={t.id} className="flex-1 min-w-[20px] max-w-[30px]">
+              <MahjongTile tile={t.tile} fluid />
+            </div>
           ))}
           {hand.winTile !== null && (
-            <span className="ml-1.5">
-              <MahjongTile tile={hand.winTile.tile} size="xs" isWinTile />
-            </span>
+            <div className="ml-1.5 flex-1 min-w-[20px] max-w-[30px]">
+              <MahjongTile tile={hand.winTile.tile} fluid isWinTile />
+            </div>
           )}
           {hand.melds.map((m) => (
             <span
               key={m.id}
-              className="ml-1.5 inline-flex items-end gap-0.5 rounded-lg bg-slate-100 px-1 py-0.5"
+              className="ml-1.5 inline-flex shrink-0 items-end gap-0.5 rounded-lg bg-slate-100 px-1 py-0.5"
             >
               {m.tiles.map((t, idx) => (
                 <MahjongTile

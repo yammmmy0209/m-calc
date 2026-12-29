@@ -23,6 +23,8 @@ export interface MahjongTileProps {
   readonly disabled?: boolean;
   /** 牌の下に小さい読みラベルを表示 */
   readonly showCaption?: boolean;
+  /** 親コンテナ幅に合わせて伸縮するモード（横1列手牌表示用） */
+  readonly fluid?: boolean;
   readonly ariaLabel?: string;
 }
 
@@ -406,6 +408,7 @@ export function MahjongTile({
   onClick,
   disabled = false,
   showCaption = false,
+  fluid = false,
   ariaLabel,
 }: MahjongTileProps) {
   const dims = SIZE_MAP[size];
@@ -426,10 +429,14 @@ export function MahjongTile({
 
   const svgContent = (
     <svg
-      width={displayWidth}
-      height={displayHeight}
+      width={fluid ? undefined : displayWidth}
+      height={fluid ? undefined : displayHeight}
       viewBox={rotated ? '0 0 84 60' : '0 0 60 84'}
-      className="block select-none drop-shadow-[0_2px_2px_rgba(15,23,42,0.18)]"
+      className={
+        fluid
+          ? 'block h-auto w-full select-none drop-shadow-[0_2px_2px_rgba(15,23,42,0.18)]'
+          : 'block select-none drop-shadow-[0_2px_2px_rgba(15,23,42,0.18)]'
+      }
       aria-hidden="true"
     >
       <g transform={rotated ? 'translate(84 0) rotate(90)' : undefined}>
@@ -452,11 +459,17 @@ export function MahjongTile({
   );
 
   const inner = (
-    <span className="relative inline-flex flex-col items-center">
-      <span className={`relative inline-block rounded-lg ${frameClass}`}>
+    <span className={`relative inline-flex flex-col items-center ${fluid ? 'w-full' : ''}`}>
+      <span className={`relative inline-block rounded-lg ${fluid ? 'w-full' : ''} ${frameClass}`}>
         {svgContent}
         {isLowConfidence && (
-          <span className="absolute -top-1.5 -right-1.5 flex h-5 w-5 items-center justify-center rounded-full bg-red-600 text-[11px] font-bold text-white shadow">
+          <span
+            className={`absolute flex items-center justify-center rounded-full bg-red-600 font-bold text-white shadow ${
+              fluid
+                ? '-top-1 -right-1 h-4 w-4 text-[10px]'
+                : '-top-1.5 -right-1.5 h-5 w-5 text-[11px]'
+            }`}
+          >
             ?
           </span>
         )}
@@ -476,7 +489,9 @@ export function MahjongTile({
         onClick={onClick}
         disabled={disabled}
         aria-label={ariaLabel ?? labelText}
-        className={`inline-flex items-center justify-center rounded-lg p-0.5 transition active:scale-95 ${
+        className={`inline-flex items-center justify-center rounded-lg transition active:scale-95 ${
+          fluid ? 'w-full p-0' : 'p-0.5'
+        } ${
           disabled
             ? 'cursor-not-allowed opacity-35 grayscale'
             : 'cursor-pointer hover:-translate-y-0.5'
@@ -491,7 +506,7 @@ export function MahjongTile({
     <span
       role="img"
       aria-label={ariaLabel ?? labelText}
-      className={`inline-flex items-center justify-center ${
+      className={`inline-flex items-center justify-center ${fluid ? 'w-full' : ''} ${
         disabled ? 'opacity-35 grayscale' : ''
       }`}
     >

@@ -178,8 +178,8 @@ export function calculatePayments(
     const totalPoints = ronPay + riichiBonus;
     const declarationText =
       honba > 0
-        ? `相手から ${formatPoints(baseWinPoints)} 点＋本場 ${formatPoints(honbaBonus)} 点（計 ${formatPoints(ronPay)} 点）もらいます`
-        : `相手から ${formatPoints(baseWinPoints)} 点もらいます`;
+        ? `${formatPoints(baseWinPoints)}（${formatPoints(ronPay)}）`
+        : `${formatPoints(baseWinPoints)}`;
 
     return {
       ...base,
@@ -207,7 +207,10 @@ export function calculatePayments(
     const nonDealerPay = baseEach + honba * honbaPerPayer;
     const baseWinPoints = baseEach * nonDealerPayerCount;
     const totalPoints = baseWinPoints + honbaBonus + riichiBonus;
-    const declarationText = `子 ${nonDealerPayerCount} 人から ${formatPoints(nonDealerPay)} 点ずつ（${formatPoints(nonDealerPay)} オール）もらいます`;
+    const declarationText =
+      honba > 0
+        ? `${formatPoints(baseEach)}オール（${formatPoints(nonDealerPay)}オール）`
+        : `${formatPoints(baseEach)}オール`;
 
     return {
       ...base,
@@ -239,11 +242,10 @@ export function calculatePayments(
   const nonDealerPay = baseNonDealerPay + honba * honbaPerPayer;
   const baseWinPoints = baseDealerPay + baseNonDealerPay * nonDealerPayerCount;
   const totalPoints = baseWinPoints + honbaBonus + riichiBonus;
-  const childText =
-    nonDealerPayerCount === 1
-      ? `子から ${formatPoints(nonDealerPay)} 点`
-      : `子 ${nonDealerPayerCount} 人から ${formatPoints(nonDealerPay)} 点ずつ`;
-  const declarationText = `${childText}、親から ${formatPoints(dealerPay)} 点もらいます`;
+  const declarationText =
+    honba > 0
+      ? `${formatPoints(baseNonDealerPay)}-${formatPoints(baseDealerPay)}（${formatPoints(nonDealerPay)}-${formatPoints(dealerPay)}）`
+      : `${formatPoints(baseNonDealerPay)}-${formatPoints(baseDealerPay)}`;
 
   return {
     ...base,

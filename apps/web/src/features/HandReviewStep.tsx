@@ -9,10 +9,20 @@ import { useState } from 'react';
 import type { CapturedImage } from '../adapters/detectorTypes.js';
 import { HelpTip } from '../components/HelpTip.js';
 import { MahjongTile } from '../components/MahjongTile.js';
-import { TilePickerSheet } from '../components/TilePickerSheet.js';
 import {
+  TilePickerSheet,
+  type PreviewTileTarget,
+} from '../components/TilePickerSheet.js';
+import {
+  appendTileToHand,
+  countBaseTileUsage,
+  countExactTileUsage,
   createEditableTile,
   deriveCurrentWarnings,
+  getClosedAndWinCount,
+  getExpectedClosedAndWinCount,
+  removeLastTileFromHand,
+  removeTileFromHand,
   type EditableHandState,
   type EditableMeld,
   type EditableTile,
@@ -43,7 +53,7 @@ const MELD_LABEL: Readonly<Record<MeldType, string>> = {
 };
 
 /**
- * Step 2: 手牌の確認・修正画面（元画像比較トグル＆4種警告フラグ別リカバリーUI）
+ * Step 2: 手牌の確認・修正画面（横1列表示・複数枚連続入力・元画像比較トグル＆4種警告フラグ別リカバリーUI）
  */
 export function HandReviewStep({
   hand,
@@ -56,6 +66,7 @@ export function HandReviewStep({
   const [showOriginalImage, setShowOriginalImage] = useState(false);
   const [selectWinMode, setSelectWinMode] = useState(false);
   const [pickerTarget, setPickerTarget] = useState<PickerTarget | null>(null);
+  const [addedHistory, setAddedHistory] = useState<readonly ('closed' | 'win')[]>([]);
   const [activeMeldMenuId, setActiveMeldMenuId] = useState<string | null>(null);
   const [showAddMeldChoice, setShowAddMeldChoice] = useState(false);
 
@@ -63,12 +74,27 @@ export function HandReviewStep({
   const hasCountMismatch = warnings.some((w) => w.code === 'TILE_COUNT_MISMATCH');
   const hasWinUncertain = warnings.some((w) => w.code === 'WIN_TILE_UNCERTAIN');
 
-  const closedAndWin = hand.closedTiles.length + (hand.winTile !== null ? 1 : 0);
-  const expectedClosedAndWin = Math.max(0, 14 - hand.melds.length * 3);
+  const closedAndWin = getClosedAndWinCount(hand);
+  const expectedClosedAndWin = getExpectedClosedAndWinCount(hand);
+  const remainingTiles = Math.max(0, expectedClosedAndWin - closedAndWin);
   const canProceed =
     hand.winTile !== null &&
     closedAndWin === expectedClosedAndWin &&
     hand.melds.length * 3 + closedAndWin === 14;
+
+  const isContinuousAddMode = pickerTarget?.kind === 'add_closed';
+  const baseTileUsage = isContinuousAddMode ? countBaseTileUsage(hand) : undefined;
+  const exactTileUsage = isContinuousAddMode ? countExactTileUsage(hand) : undefined;
+
+  const openContinuousPicker = () => {
+    setAddedHistory([]);
+    setPickerTarget({ kind: 'add_closed' });
+  };
+
+  const closePicker = () => {
+    setAddedHistory([]);
+    setPickerTarget(null);
+  };
 
   // 門前牌の 1 枚をあがり牌に 1 タップ昇格する
   const promoteClosedTileToWin = (index: number) => {
@@ -92,6 +118,16 @@ export function HandReviewStep({
   // ピッカーで牌を選んだ時の処理
   const handlePickTile = (tile: TileCode) => {
     if (pickerTarget === null) {
+      return;
+    }
+
+    if (pickerTarget.kind === 'add_closed') {
+      // 連続入力モード：シートを閉じずにそのまま次の牌をタップできる
+      const result = appendTileToHand(hand, tile);
+      if (result.addedTo !== null) {
+        onChangeHand(result.hand);
+        setAddedHistory((prev) => [...prev, result.addedTo!]);
+      }
       return;
     }
 
@@ -124,20 +160,6 @@ export function HandReviewStep({
         winTile: nextWin,
         winTileUncertain: false,
       });
-    } else if (pickerTarget.kind === 'add_closed') {
-      const added = createEditableTile(tile);
-      if (hand.winTile === null && hand.closedTiles.length >= expectedClosedAndWin - 1) {
-        onChangeHand({
-          ...hand,
-          winTile: added,
-          winTileUncertain: false,
-        });
-      } else {
-        onChangeHand({
-          ...hand,
-          closedTiles: [...hand.closedTiles, added],
-        });
-      }
     } else if (pickerTarget.kind === 'meld_tile') {
       const nextMelds = hand.melds.map((m) => {
         if (m.id !== pickerTarget.meldId) {
@@ -168,7 +190,20 @@ export function HandReviewStep({
       });
     }
 
-    setPickerTarget(null);
+    closePicker();
+  };
+
+  const handleRemovePreviewTile = (target: PreviewTileTarget) => {
+    onChangeHand(removeTileFromHand(hand, target));
+    setAddedHistory([]);
+  };
+
+  const handleUndoLastAdded = () => {
+    const lastSlot = addedHistory[addedHistory.length - 1];
+    onChangeHand(removeLastTileFromHand(hand, lastSlot));
+    if (addedHistory.length > 0) {
+      setAddedHistory((prev) => prev.slice(0, -1));
+    }
   };
 
   const handleDeleteCurrentTarget = () => {
@@ -176,12 +211,11 @@ export function HandReviewStep({
       return;
     }
     if (pickerTarget.kind === 'closed') {
-      const nextClosed = hand.closedTiles.filter((_, i) => i !== pickerTarget.index);
-      onChangeHand({ ...hand, closedTiles: nextClosed });
+      onChangeHand(removeTileFromHand(hand, { kind: 'closed', index: pickerTarget.index }));
     } else if (pickerTarget.kind === 'win') {
-      onChangeHand({ ...hand, winTile: null, winTileUncertain: true });
+      onChangeHand(removeTileFromHand(hand, { kind: 'win' }));
     }
-    setPickerTarget(null);
+    closePicker();
   };
 
   // 鳴きブロックの 4 択リカバリー処理
@@ -264,7 +298,7 @@ export function HandReviewStep({
     pickerOnDelete = handleDeleteCurrentTarget;
     pickerOnMakeWin = () => {
       promoteClosedTileToWin(pickerTarget.index);
-      setPickerTarget(null);
+      closePicker();
     };
   } else if (pickerTarget?.kind === 'win') {
     pickerTitle = 'あがり牌を修正する';
@@ -275,8 +309,8 @@ export function HandReviewStep({
     pickerSelectedTile = hand.winTile?.tile ?? null;
     pickerOnDelete = hand.winTile !== null ? handleDeleteCurrentTarget : undefined;
   } else if (pickerTarget?.kind === 'add_closed') {
-    pickerTitle = '足りない牌を追加する';
-    pickerSubtitle = '手牌に追加したい牌をタップしてください';
+    pickerTitle = '手牌を連続入力';
+    pickerSubtitle = '牌をタップすると連続で追加されます（最後にあがり牌が入ります）';
   } else if (pickerTarget?.kind === 'meld_tile') {
     const meld = hand.melds.find((m) => m.id === pickerTarget.meldId);
     const item = meld?.tiles[pickerTarget.tileIndex];
@@ -351,7 +385,7 @@ export function HandReviewStep({
                   {w.code === 'TILE_COUNT_MISMATCH' && closedAndWin < expectedClosedAndWin && (
                     <button
                       type="button"
-                      onClick={() => setPickerTarget({ kind: 'add_closed' })}
+                      onClick={openContinuousPicker}
                       className="shrink-0 rounded-lg bg-red-600 px-2.5 py-1 text-[11px] font-bold text-white"
                     >
                       ＋ 牌を追加
@@ -373,20 +407,20 @@ export function HandReviewStep({
         </div>
       )}
 
-      {/* 門前手牌セクション */}
-      <section className="rounded-3xl border border-slate-200 bg-white p-4 shadow-sm">
+      {/* 手牌（門前＋あがり牌）横1列セクション */}
+      <section className="rounded-3xl border border-slate-200 bg-white px-3 py-4 shadow-sm">
         <div className="mb-3 flex items-center justify-between gap-2">
           <div className="flex items-center">
             <h3 className="text-sm font-bold text-slate-900">
-              手牌（門前） {hand.closedTiles.length} 枚
+              手牌（{closedAndWin} / {expectedClosedAndWin} 枚）
             </h3>
             <HelpTip
-              title="門前（メンゼン）の手牌"
-              description="ポンやチーで鳴かずに自分の手元に伏せて持っている牌です。牌をタップすると入れ替えや削除ができます。"
+              title="手牌（門前＋あがり牌）"
+              description="ポンやチーで鳴かずに持っている手牌と、右端のあがり牌（最後の 1 枚）を横 1 列に表示しています。各牌をタップすると入れ替えや削除ができます。"
             />
           </div>
           <div className="flex items-center gap-1.5">
-            {hand.closedTiles.length === 0 && hand.winTile === null && (
+            {closedAndWin === 0 && (
               <button
                 type="button"
                 onClick={handleFillQuickSample}
@@ -397,128 +431,146 @@ export function HandReviewStep({
             )}
             <button
               type="button"
-              onClick={() => setPickerTarget({ kind: 'add_closed' })}
+              onClick={openContinuousPicker}
               className="min-h-9 rounded-xl bg-emerald-700 px-3 text-xs font-bold text-white shadow-sm active:scale-95"
             >
-              ＋ 牌を追加
+              {closedAndWin === 0
+                ? '＋ 連続入力'
+                : remainingTiles > 0
+                  ? `＋ 追加（あと${remainingTiles}）`
+                  : '＋ 牌を追加'}
             </button>
           </div>
         </div>
 
         {selectWinMode && (
-          <p className="mb-3 rounded-xl bg-amber-100 px-3 py-2 text-xs font-bold text-amber-950">
+          <p className="mb-2.5 rounded-xl bg-amber-100 px-3 py-2 text-xs font-bold text-amber-950">
             あがり牌にしたい牌を 1 回タップしてください（1 タップで切り替わります）
           </p>
         )}
 
-        {hand.closedTiles.length === 0 ? (
+        {closedAndWin === 0 ? (
           <div className="rounded-2xl border border-dashed border-slate-300 bg-slate-50 px-4 py-6 text-center">
             <p className="text-xs font-medium text-slate-600">
-              まだ牌が入っていません。「＋ 牌を追加」から手牌を選んでください。
+              まだ牌が入っていません。下のボタンから手牌をまとめて連続入力できます。
             </p>
+            <button
+              type="button"
+              onClick={openContinuousPicker}
+              className="mt-3 min-h-10 rounded-xl bg-emerald-700 px-4 text-xs font-bold text-white shadow-sm active:scale-95"
+            >
+              ＋ 牌を連続入力する
+            </button>
           </div>
         ) : (
-          <div className="flex flex-wrap gap-1.5">
-            {hand.closedTiles.map((item, idx) => (
-              <MahjongTile
-                key={item.id}
-                tile={item.tile}
-                size="sm"
-                isLowConfidence={item.isLowConfidence}
-                selected={selectWinMode}
-                ariaLabel={`${getTileName(item.tile)}（${
-                  selectWinMode ? 'タップしてあがり牌にする' : 'タップして修正'
-                }）`}
-                onClick={() => {
-                  if (selectWinMode) {
-                    promoteClosedTileToWin(idx);
-                  } else {
-                    setPickerTarget({ kind: 'closed', index: idx });
-                  }
-                }}
-              />
-            ))}
-          </div>
-        )}
-      </section>
+          <>
+            {/* 横1列手牌表示（門前牌 ＋ 少し空けて右端にあがり牌） */}
+            <div
+              data-testid="hand-single-row"
+              className="flex flex-nowrap items-end gap-0.5 overflow-x-auto pt-2 pb-5"
+            >
+              {hand.closedTiles.map((item, idx) => (
+                <div
+                  key={item.id}
+                  className="flex-1 min-w-[20px] max-w-[38px]"
+                >
+                  <MahjongTile
+                    tile={item.tile}
+                    fluid
+                    isLowConfidence={item.isLowConfidence}
+                    selected={selectWinMode}
+                    ariaLabel={`${getTileName(item.tile)}（${
+                      selectWinMode ? 'タップしてあがり牌にする' : 'タップして修正'
+                    }）`}
+                    onClick={() => {
+                      if (selectWinMode) {
+                        promoteClosedTileToWin(idx);
+                      } else {
+                        setPickerTarget({ kind: 'closed', index: idx });
+                      }
+                    }}
+                  />
+                </div>
+              ))}
 
-      {/* あがり牌セクション */}
-      <section
-        className={`rounded-3xl border p-4 shadow-sm ${
-          hasWinUncertain
-            ? 'border-amber-300 bg-amber-50/60'
-            : 'border-amber-200 bg-white'
-        }`}
-      >
-        <div className="mb-2.5 flex items-center justify-between gap-2">
-          <div className="flex items-center">
-            <h3 className="text-sm font-bold text-slate-900">あがり牌（最後の 1 枚）</h3>
-            <HelpTip
-              title="あがり牌とは？"
-              description="最後に自分で引いた（ツモ）か、相手から出た（ロン）1 枚の牌です。どの牌であがったかによって待ちの形や符が変わります。"
-            />
-          </div>
-          {hand.closedTiles.length > 0 && (
-            <button
-              type="button"
-              onClick={() => setSelectWinMode((prev) => !prev)}
-              className={`min-h-9 rounded-xl px-3 text-xs font-bold transition ${
-                selectWinMode
-                  ? 'bg-amber-600 text-white'
-                  : 'border border-amber-300 bg-white text-amber-900'
+              {/* 右端のあがり牌スロット（強調枠＋「あがり」バッジ） */}
+              {hand.winTile !== null ? (
+                <div className="relative ml-1.5 flex-1 min-w-[20px] max-w-[38px]">
+                  <MahjongTile
+                    tile={hand.winTile.tile}
+                    fluid
+                    isWinTile
+                    isUncertainWin={hasWinUncertain}
+                    isLowConfidence={hand.winTile.isLowConfidence}
+                    ariaLabel={`あがり牌 ${getTileName(hand.winTile.tile)}（タップして修正）`}
+                    onClick={() => setPickerTarget({ kind: 'win' })}
+                  />
+                  <span className="pointer-events-none absolute -bottom-4 left-1/2 -translate-x-1/2 whitespace-nowrap rounded bg-amber-500 px-1 text-[9px] leading-tight font-extrabold text-white">
+                    あがり
+                  </span>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setPickerTarget({ kind: 'win' })}
+                  aria-label="あがり牌を選択"
+                  className="relative ml-1.5 flex aspect-[60/84] flex-1 min-w-[20px] max-w-[38px] items-center justify-center rounded-md border-2 border-dashed border-amber-400 bg-amber-50 text-[10px] font-bold text-amber-800"
+                >
+                  ＋
+                  <span className="pointer-events-none absolute -bottom-4 left-1/2 -translate-x-1/2 whitespace-nowrap rounded bg-amber-400 px-1 text-[9px] leading-tight font-extrabold text-amber-950">
+                    あがり
+                  </span>
+                </button>
+              )}
+            </div>
+
+            {/* あがり牌ステータス＆1タップ切替バー */}
+            <div
+              className={`mt-1 flex flex-wrap items-center justify-between gap-2 rounded-2xl border px-3 py-2 text-xs ${
+                hasWinUncertain
+                  ? 'border-amber-300 bg-amber-50/80'
+                  : 'border-amber-200/80 bg-amber-50/40'
               }`}
             >
-              {selectWinMode ? '変更をキャンセル' : '手牌から 1 タップ変更'}
-            </button>
-          )}
-        </div>
-
-        <div className="flex items-center gap-4">
-          {hand.winTile !== null ? (
-            <MahjongTile
-              tile={hand.winTile.tile}
-              size="lg"
-              isWinTile
-              isUncertainWin={hasWinUncertain}
-              isLowConfidence={hand.winTile.isLowConfidence}
-              showCaption
-              onClick={() => setPickerTarget({ kind: 'win' })}
-            />
-          ) : (
-            <button
-              type="button"
-              onClick={() => setPickerTarget({ kind: 'win' })}
-              className="flex h-16 w-14 flex-col items-center justify-center rounded-xl border-2 border-dashed border-amber-400 bg-amber-50 text-xs font-bold text-amber-800"
-            >
-              ＋選択
-            </button>
-          )}
-          <div className="text-xs leading-relaxed text-slate-600">
-            {hand.winTile !== null ? (
-              <>
-                <p className="font-bold text-slate-900">
-                  現在のあがり牌：{getTileName(hand.winTile.tile)}
-                </p>
-                <p className="mt-0.5">
-                  牌をタップして種類を変更するか、上のボタンで手牌の中から 1 タップで切り替えられます。
-                </p>
-                {hasWinUncertain && (
+              <div className="flex items-center gap-1">
+                <span className="font-bold text-slate-800">
+                  あがり牌：
+                  {hand.winTile !== null ? getTileName(hand.winTile.tile) : '未選択'}
+                </span>
+                <HelpTip
+                  title="あがり牌とは？"
+                  description="最後に自分で引いた（ツモ）か、相手から出た（ロン）1 枚の牌です。どの牌であがったかによって待ちの形や符が変わります。"
+                />
+              </div>
+              <div className="flex items-center gap-1.5">
+                {hasWinUncertain && hand.winTile !== null && (
                   <button
                     type="button"
                     onClick={() =>
                       onChangeHand({ ...hand, winTileUncertain: false })
                     }
-                    className="mt-2 rounded-lg bg-amber-600 px-3 py-1.5 text-xs font-bold text-white"
+                    className="min-h-8 rounded-lg bg-amber-600 px-2.5 text-[11px] font-bold text-white"
                   >
-                    この牌であがりで確定する
+                    この牌で確定
                   </button>
                 )}
-              </>
-            ) : (
-              <p>最後にあがった 1 枚を選んでください。</p>
-            )}
-          </div>
-        </div>
+                {hand.closedTiles.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setSelectWinMode((prev) => !prev)}
+                    className={`min-h-8 rounded-lg px-2.5 text-[11px] font-bold transition ${
+                      selectWinMode
+                        ? 'bg-amber-600 text-white'
+                        : 'border border-amber-300 bg-white text-amber-900'
+                    }`}
+                  >
+                    {selectWinMode ? 'キャンセル' : '手牌から 1 タップ変更'}
+                  </button>
+                )}
+              </div>
+            </div>
+          </>
+        )}
       </section>
 
       {/* 鳴き・カン（副露）セクション */}
@@ -599,7 +651,7 @@ export function HandReviewStep({
                     </button>
                   </div>
 
-                  <div className="flex flex-wrap items-end gap-1">
+                  <div className="flex flex-nowrap items-end gap-1 overflow-x-auto">
                     {meld.tiles.map((t, idx) => (
                       <MahjongTile
                         key={t.id}
@@ -698,7 +750,7 @@ export function HandReviewStep({
         </p>
       )}
 
-      {/* 下部ボトムシート牌ピッカー */}
+      {/* 下部ボトムシート牌ピッカー（追加時は連続入力モード） */}
       <TilePickerSheet
         open={pickerTarget !== null}
         title={pickerTitle}
@@ -706,10 +758,18 @@ export function HandReviewStep({
         playerCount={playerCount}
         candidates={pickerCandidates}
         selectedTile={pickerSelectedTile}
+        continuousMode={isContinuousAddMode}
+        previewClosedTiles={hand.closedTiles}
+        previewWinTile={hand.winTile}
+        targetCount={expectedClosedAndWin}
+        baseTileUsage={baseTileUsage}
+        exactTileUsage={exactTileUsage}
+        onRemovePreviewTile={isContinuousAddMode ? handleRemovePreviewTile : undefined}
+        onUndoLast={isContinuousAddMode ? handleUndoLastAdded : undefined}
         onDelete={pickerOnDelete}
         onMakeWinTile={pickerOnMakeWin}
         onSelect={handlePickTile}
-        onClose={() => setPickerTarget(null)}
+        onClose={closePicker}
       />
     </div>
   );

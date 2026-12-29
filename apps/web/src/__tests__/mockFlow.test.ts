@@ -6,10 +6,15 @@ import {
   MockTileDetector,
 } from '../adapters/mockTileDetector.js';
 import {
+  appendTileToHand,
+  countBaseTileUsage,
   createEditableHandFromLayout,
+  createEmptyEditableHand,
   createInitialDraftRoundContext,
   deriveCurrentWarnings,
   getMissingRoundContextLabels,
+  removeLastTileFromHand,
+  removeTileFromHand,
   toHandInput,
   toRoundContext,
 } from '../types/handEditor.js';
@@ -99,5 +104,48 @@ describe('Web MockTileDetector + HandLayout + mahjong-core E2E フロー', () =>
     expect(derivedCodes).toContain('TILE_COUNT_MISMATCH');
     expect(derivedCodes).toContain('LOW_CONFIDENCE_TILES');
     expect(derivedCodes).toContain('AMBIGUOUS_MELD');
+  });
+
+  it('連続入力ヘルパーで 14 枚連続追加・同種 4 枚上限・1 枚戻す・任意削除が正しく動作する', () => {
+    let hand = createEmptyEditableHand();
+    const sequence = [
+      '1m', '2m', '3m', '4m', '0m', '6m',
+      '1p', '2p', '3p', '7s', '8s', '9s', '5m', '5m',
+    ] as const;
+
+    const history: ('closed' | 'win')[] = [];
+    for (const tile of sequence) {
+      const res = appendTileToHand(hand, tile);
+      expect(res.addedTo).not.toBeNull();
+      hand = res.hand;
+      history.push(res.addedTo!);
+    }
+
+    // 13 枚は門前、最後の 14 枚目はあがり牌に入る
+    expect(hand.closedTiles).toHaveLength(13);
+    expect(hand.winTile?.tile).toBe('5m');
+    expect(history[13]).toBe('win');
+
+    // 14 枚到達後は追加されない
+    const overflow = appendTileToHand(hand, '1z');
+    expect(overflow.addedTo).toBeNull();
+    expect(overflow.hand.closedTiles).toHaveLength(13);
+
+    // 1 枚戻すであがり牌が取り消される
+    hand = removeLastTileFromHand(hand, history.pop());
+    expect(hand.winTile).toBeNull();
+    expect(hand.closedTiles).toHaveLength(13);
+
+    // 同種 4 枚上限（0m + 5m×2 の状態で 5m を 2 枚追加すると 4 枚目で到達し、5 枚目は拒否される）
+    hand = removeTileFromHand(hand, { kind: 'closed', index: 0 }); // 1m を削除して空きを作る（残り 2 枠）
+    const add3rd = appendTileToHand(hand, '5m');
+    expect(add3rd.addedTo).toBe('closed');
+    const add4th = appendTileToHand(add3rd.hand, '5m');
+    expect(add4th.addedTo).toBe('win');
+    hand = removeTileFromHand(add4th.hand, { kind: 'closed', index: 0 }); // 2m を削除して空きを作る
+    // すでに 0m(1) + 5m(3) = 4 枚なので 5m/0m は追加不可
+    expect(countBaseTileUsage(hand).get('5m')).toBe(4);
+    expect(appendTileToHand(hand, '5m').addedTo).toBeNull();
+    expect(appendTileToHand(hand, '0m').addedTo).toBeNull();
   });
 });

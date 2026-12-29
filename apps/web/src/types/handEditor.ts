@@ -1,5 +1,7 @@
 import {
   isValidTileCode,
+  normalizeTile,
+  type BaseTileCode,
   type HandInput,
   type Meld,
   type MeldType,
@@ -297,4 +299,141 @@ export function collectEditableTileCodes(hand: EditableHandState): TileCode[] {
     }
   }
   return result;
+}
+
+/** 副露を考慮した門前＋あがり牌の目標枚数（通常 14 枚、鳴き 1 組ごとに -3 枚） */
+export function getExpectedClosedAndWinCount(hand: EditableHandState): number {
+  return Math.max(0, 14 - hand.melds.length * 3);
+}
+
+/** 現在の門前＋あがり牌の合計枚数 */
+export function getClosedAndWinCount(hand: EditableHandState): number {
+  return hand.closedTiles.length + (hand.winTile !== null ? 1 : 0);
+}
+
+/** 手牌・あがり牌・副露に含まれる各基準牌（赤ドラは通常 5 に統合）の使用枚数マップを返す */
+export function countBaseTileUsage(
+  hand: EditableHandState,
+): Map<BaseTileCode, number> {
+  const counts = new Map<BaseTileCode, number>();
+  for (const tile of collectEditableTileCodes(hand)) {
+    const base = normalizeTile(tile);
+    counts.set(base, (counts.get(base) ?? 0) + 1);
+  }
+  return counts;
+}
+
+/** 手牌・あがり牌・副露に含まれる各牌コード（赤ドラ区別あり）の使用枚数マップを返す */
+export function countExactTileUsage(
+  hand: EditableHandState,
+): Map<TileCode, number> {
+  const counts = new Map<TileCode, number>();
+  for (const tile of collectEditableTileCodes(hand)) {
+    counts.set(tile, (counts.get(tile) ?? 0) + 1);
+  }
+  return counts;
+}
+
+export interface AppendTileResult {
+  readonly hand: EditableHandState;
+  readonly addedTo: 'closed' | 'win' | null;
+}
+
+/**
+ * 連続入力で 1 枚を手牌へ追加する純粋関数
+ * - 目標枚数（門前＋あがり牌）に達している場合、または同種 4 枚上限に達している場合は変更しない
+ * - あがり牌が未設定で残り 1 枚目のときはあがり牌スロットに配置する
+ */
+export function appendTileToHand(
+  hand: EditableHandState,
+  tile: TileCode,
+): AppendTileResult {
+  const expected = getExpectedClosedAndWinCount(hand);
+  const current = getClosedAndWinCount(hand);
+  if (current >= expected) {
+    return { hand, addedTo: null };
+  }
+
+  const baseUsage = countBaseTileUsage(hand);
+  if ((baseUsage.get(normalizeTile(tile)) ?? 0) >= 4) {
+    return { hand, addedTo: null };
+  }
+
+  const added = createEditableTile(tile);
+  if (hand.winTile === null && hand.closedTiles.length >= expected - 1) {
+    return {
+      hand: {
+        ...hand,
+        winTile: added,
+        winTileUncertain: false,
+      },
+      addedTo: 'win',
+    };
+  }
+
+  return {
+    hand: {
+      ...hand,
+      closedTiles: [...hand.closedTiles, added],
+    },
+    addedTo: 'closed',
+  };
+}
+
+/** プレビューや編集画面から門前またはあがり牌の 1 枚を削除する */
+export function removeTileFromHand(
+  hand: EditableHandState,
+  target: { readonly kind: 'closed'; readonly index: number } | { readonly kind: 'win' },
+): EditableHandState {
+  if (target.kind === 'win') {
+    if (hand.winTile === null) {
+      return hand;
+    }
+    return {
+      ...hand,
+      winTile: null,
+      winTileUncertain: true,
+    };
+  }
+  if (target.index < 0 || target.index >= hand.closedTiles.length) {
+    return hand;
+  }
+  return {
+    ...hand,
+    closedTiles: hand.closedTiles.filter((_, i) => i !== target.index),
+  };
+}
+
+/** 連続入力時の「1 枚戻す」：履歴スロット指定があれば優先し、なければ末尾の牌を取り除く */
+export function removeLastTileFromHand(
+  hand: EditableHandState,
+  preferredSlot?: 'closed' | 'win',
+): EditableHandState {
+  if (preferredSlot === 'win' && hand.winTile !== null) {
+    return {
+      ...hand,
+      winTile: null,
+      winTileUncertain: hand.closedTiles.length > 0,
+    };
+  }
+  if (preferredSlot === 'closed' && hand.closedTiles.length > 0) {
+    return {
+      ...hand,
+      closedTiles: hand.closedTiles.slice(0, -1),
+    };
+  }
+  if (hand.winTile !== null) {
+    return {
+      ...hand,
+      winTile: null,
+      winTileUncertain: hand.closedTiles.length > 0,
+    };
+  }
+  if (hand.closedTiles.length > 0) {
+    return {
+      ...hand,
+      closedTiles: hand.closedTiles.slice(0, -1),
+    };
+  }
+  return hand;
 }

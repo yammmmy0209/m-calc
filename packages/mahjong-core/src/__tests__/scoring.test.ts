@@ -108,7 +108,7 @@ describe('高点法・切り上げ満貫・四麻/三麻配分', () => {
       expect(dealerRon.result.payment.riichiBonus).toBe(1000);
       expect(dealerRon.result.payment.ronPay).toBe(12600);
       expect(dealerRon.result.payment.totalPoints).toBe(13600);
-      expect(dealerRon.result.payment.declarationText).toContain('12,000');
+      expect(dealerRon.result.payment.declarationText).toBe('12,000（12,600）');
     }
 
     // 親ツモ 満貫 + 1本場
@@ -126,7 +126,55 @@ describe('高点法・切り上げ満貫・四麻/三麻配分', () => {
       expect(dealerTsumo.result.payment.nonDealerPay).toBe(4100);
       expect(dealerTsumo.result.payment.nonDealerPayerCount).toBe(3);
       expect(dealerTsumo.result.payment.totalPoints).toBe(12300);
-      expect(dealerTsumo.result.payment.declarationText).toContain('4,100 オール');
+      expect(dealerTsumo.result.payment.declarationText).toBe('4,000オール（4,100オール）');
+    }
+
+    // 子ツモ 30符1翻（門前清自摸和のみ・嵌張待ち）: 0本場 / 1本場
+    const child30f1hHand: HandInput = {
+      closedTiles: ['1m', '3m', '2p', '3p', '4p', '5s', '6s', '7s', '7p', '8p', '9p', '9s', '9s'],
+      melds: [],
+      winTile: '2m',
+    };
+    const childTsumo0 = calculateScore(child30f1hHand, {
+      isDealer: false,
+      winType: 'tsumo',
+      roundWind: 'east',
+      seatWind: 'south',
+      honba: 0,
+    });
+    expect(childTsumo0.ok).toBe(true);
+    if (childTsumo0.ok) {
+      expect(childTsumo0.result.han).toBe(1);
+      expect(childTsumo0.result.fu).toBe(30);
+      expect(childTsumo0.result.payment.declarationText).toBe('300-500');
+    }
+
+    const childTsumo1 = calculateScore(child30f1hHand, {
+      isDealer: false,
+      winType: 'tsumo',
+      roundWind: 'east',
+      seatWind: 'south',
+      honba: 1,
+    });
+    expect(childTsumo1.ok).toBe(true);
+    if (childTsumo1.ok) {
+      expect(childTsumo1.result.han).toBe(1);
+      expect(childTsumo1.result.fu).toBe(30);
+      expect(childTsumo1.result.payment.declarationText).toBe('300-500（400-600）');
+    }
+
+    // 子ロン 0本場（4翻30符 7,700点、本場なしはカッコなし）
+    const childRon0 = calculateScore(manganHand, {
+      isDealer: false,
+      winType: 'ron',
+      roundWind: 'east',
+      seatWind: 'south',
+      riichi: 'riichi',
+      honba: 0,
+    });
+    expect(childRon0.ok).toBe(true);
+    if (childRon0.ok) {
+      expect(childRon0.result.payment.declarationText).toBe('7,700');
     }
   });
 
@@ -201,7 +249,7 @@ describe('高点法・切り上げ満貫・四麻/三麻配分', () => {
       expect(dealerSplit.result.payment.nonDealerPay).toBe(6000);
       expect(dealerSplit.result.payment.nonDealerPayerCount).toBe(2);
       expect(dealerSplit.result.payment.baseWinPoints).toBe(12000);
-      expect(dealerSplit.result.payment.declarationText).toContain('6,000 オール');
+      expect(dealerSplit.result.payment.declarationText).toBe('6,000オール');
     }
   });
 });

@@ -5,8 +5,9 @@ import {
   type RuleConfig,
   type ScoreCalculationOutcome,
 } from '@mahjong/mahjong-core';
+import { MODEL_VERSIONS } from '@mahjong/model-assets';
 import { DefaultHandLayoutAnalyzer } from '@mahjong/vision-core';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createTileDetector, resolveDetectorMode } from './adapters/detectorFactory.js';
 import {
   DetectorError,
@@ -14,6 +15,12 @@ import {
   type DetectionFeedback,
   type MockScenarioId,
 } from './adapters/detectorTypes.js';
+import {
+  getOnlineStatus,
+  prefetchModelAssetsInBackground,
+  subscribeOnlineStatus,
+  type ModelCacheState,
+} from './adapters/modelCacheAdapter.js';
 import { loadRuleConfig, saveRuleConfig } from './adapters/storageAdapter.js';
 import { SettingsModal } from './components/SettingsModal.js';
 import { CaptureStep } from './features/CaptureStep.js';
@@ -55,12 +62,16 @@ export function App() {
     useState<DetectionFeedback | null>(null);
   const [capturedImage, setCapturedImage] = useState<CapturedImage | null>(null);
 
-  useEffect(() => {
-    const detector = detectorRef.current;
-    return () => {
-      void detector.dispose?.();
-    };
-  }, []);
+  const [modelCacheState, setModelCacheState] = useState<ModelCacheState>(() => ({
+    phase: 'idle',
+    progress: 0,
+    cached: false,
+    backend: 'wasm',
+    variant: 'fp32',
+    modelVersion: MODEL_VERSIONS.modelVersion,
+    message: 'オフライン環境を確認中...',
+    isOnline: getOnlineStatus(),
+  }));
 
   const [hand, setHand] = useState<EditableHandState>(() =>
     createEmptyEditableHand(),
@@ -68,26 +79,66 @@ export function App() {
   const [draftContext, setDraftContext] = useState<DraftRoundContext>(() =>
     createInitialDraftRoundContext(),
   );
-  const [calculatedOutcome, setCalculatedOutcome] =
-    useState<ScoreCalculationOutcome | null>(null);
   const [calculatedContext, setCalculatedContext] =
     useState<RoundContext | null>(null);
+
+  // ルール設定の変更が Step 4 の点数表示へ即時反映されるよう、計算結果をリアクティブに導出する
+  const calculatedOutcome: ScoreCalculationOutcome | null = useMemo(() => {
+    if (calculatedContext === null) {
+      return null;
+    }
+    const handInput = toHandInput(hand);
+    if (handInput === null) {
+      return null;
+    }
+    return calculateScore(handInput, calculatedContext, rule);
+  }, [hand, calculatedContext, rule]);
+
+  const runBackgroundPrefetch = useCallback(() => {
+    void prefetchModelAssetsInBackground({
+      detectorMode,
+      onProgress: (nextState) => setModelCacheState(nextState),
+    });
+  }, [detectorMode]);
+
+  useEffect(() => {
+    const detector = detectorRef.current;
+    // 初回描画を妨げずバックグラウンドでモデル関連アセットをキャッシュ
+    runBackgroundPrefetch();
+
+    const unsubscribeOnline = subscribeOnlineStatus((online) => {
+      setModelCacheState((prev) => ({
+        ...prev,
+        isOnline: online,
+        phase: !online && !prev.cached ? 'offline' : prev.phase,
+        message: !online
+          ? prev.cached
+            ? 'オフライン動作中（AI モデルキャッシュ済み）'
+            : 'オフライン動作中（手動入力で点数計算できます）'
+          : prev.message,
+      }));
+    });
+
+    return () => {
+      unsubscribeOnline();
+      void detector.dispose?.();
+    };
+  }, [runBackgroundPrefetch]);
 
   const handleUpdateRule = (next: RuleConfig) => {
     setRule(next);
     saveRuleConfig(next);
+    // 三麻切替時に自風が北だった場合は未選択へ戻す
+    if (next.playerCount === 3 && draftContext.seatWind === 'north') {
+      setDraftContext((prev) => ({ ...prev, seatWind: null }));
+    }
   };
 
   const handleSwitchPlayerCount = (playerCount: PlayerCount) => {
-    const next: RuleConfig = {
+    handleUpdateRule({
       ...rule,
       playerCount,
-    };
-    handleUpdateRule(next);
-    // 三麻切替時に自風が北だった場合は未選択へ戻す
-    if (playerCount === 3 && draftContext.seatWind === 'north') {
-      setDraftContext((prev) => ({ ...prev, seatWind: null }));
-    }
+    });
   };
 
   const handleCaptureComplete = async (
@@ -120,7 +171,6 @@ export function App() {
       setCapturedImage(image);
       setHand(createEditableHandFromLayout(layout));
       setDraftContext(createInitialDraftRoundContext());
-      setCalculatedOutcome(null);
       setCalculatedContext(null);
       setStep(2);
     } catch (err) {
@@ -152,7 +202,6 @@ export function App() {
     setCapturedImage(null);
     setHand(createEmptyEditableHand());
     setDraftContext(createInitialDraftRoundContext());
-    setCalculatedOutcome(null);
     setCalculatedContext(null);
     setStep(2);
   };
@@ -163,17 +212,15 @@ export function App() {
     if (handInput === null || context === null) {
       return;
     }
-    const outcome = calculateScore(handInput, context, rule);
     setCalculatedContext(context);
-    setCalculatedOutcome(outcome);
     setStep(4);
   };
 
   const handleNewScan = () => {
+    setDetectionFeedback(null);
     setCapturedImage(null);
     setHand(createEmptyEditableHand());
     setDraftContext(createInitialDraftRoundContext());
-    setCalculatedOutcome(null);
     setCalculatedContext(null);
     setStep(1);
   };
@@ -189,6 +236,11 @@ export function App() {
             </h1>
             <p className="text-[10px] font-semibold text-slate-500">
               初心者向けステップガイド
+              {!modelCacheState.isOnline && (
+                <span className="ml-1.5 rounded bg-amber-100 px-1.5 py-0.5 text-[9px] font-bold text-amber-900">
+                  オフライン
+                </span>
+              )}
             </p>
           </div>
 
@@ -285,6 +337,7 @@ export function App() {
             selectedScenario={selectedScenario}
             isAnalyzing={isAnalyzing}
             detectionFeedback={detectionFeedback}
+            modelCacheState={modelCacheState}
             onClearFeedback={() => setDetectionFeedback(null)}
             onSelectScenario={setSelectedScenario}
             onCaptureComplete={handleCaptureComplete}
@@ -333,7 +386,9 @@ export function App() {
       <SettingsModal
         open={settingsOpen}
         rule={rule}
+        modelCacheState={modelCacheState}
         onChange={handleUpdateRule}
+        onRecheckCache={runBackgroundPrefetch}
         onClose={() => setSettingsOpen(false)}
       />
     </div>

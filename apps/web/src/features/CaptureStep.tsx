@@ -5,6 +5,7 @@ import type {
   DetectorMode,
   MockScenarioId,
 } from '../adapters/detectorTypes.js';
+import type { ModelCacheState } from '../adapters/modelCacheAdapter.js';
 import {
   captureFromVideoElement,
   loadResizedAlbumImage,
@@ -21,6 +22,7 @@ export interface CaptureStepProps {
   readonly selectedScenario: MockScenarioId;
   readonly isAnalyzing: boolean;
   readonly detectionFeedback: DetectionFeedback | null;
+  readonly modelCacheState: ModelCacheState;
   readonly onClearFeedback: () => void;
   readonly onSelectScenario: (scenario: MockScenarioId) => void;
   readonly onCaptureComplete: (image: CapturedImage, scenarioOverride?: MockScenarioId) => void;
@@ -35,6 +37,7 @@ export function CaptureStep({
   selectedScenario,
   isAnalyzing,
   detectionFeedback,
+  modelCacheState,
   onClearFeedback,
   onSelectScenario,
   onCaptureComplete,
@@ -272,6 +275,37 @@ export function CaptureStep({
             onChange={handleAlbumChange}
             className="hidden"
           />
+
+          {/* 控えめなバックグラウンドモデルキャッシュ進捗・オフライン状態バー */}
+          <div
+            role="status"
+            aria-live="polite"
+            className="rounded-xl bg-white/5 px-3 py-2 text-[11px] text-slate-300"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <span className="truncate font-medium">
+                {modelCacheState.message}
+              </span>
+              <span className="shrink-0 font-bold text-emerald-300">
+                {modelCacheState.phase === 'downloading'
+                  ? `${modelCacheState.progress}%`
+                  : modelCacheState.phase === 'ready'
+                    ? '準備完了'
+                    : modelCacheState.isOnline
+                      ? `v${modelCacheState.modelVersion}`
+                      : 'OFFLINE'}
+              </span>
+            </div>
+            {(modelCacheState.phase === 'checking' ||
+              modelCacheState.phase === 'downloading') && (
+              <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-white/10">
+                <div
+                  className="h-full rounded-full bg-emerald-400 transition-all duration-300"
+                  style={{ width: `${modelCacheState.progress}%` }}
+                />
+              </div>
+            )}
+          </div>
         </div>
       </section>
 

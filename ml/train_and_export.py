@@ -335,7 +335,19 @@ def write_model_assets(
         json.dumps(versions_payload, ensure_ascii=False, indent=2) + "\n",
         encoding="utf-8",
     )
-    print(f"[INFO] メタデータ自動生成完了: {labels_json_path}, {versions_json_path}")
+
+    # Web PWA バックグラウンドキャッシュ用 manifest.json も同時更新する
+    manifest_payload = {
+        "modelVersion": model_version,
+        "modelsReady": True,
+        "files": [fp16_path.name, fp32_path.name],
+    }
+    manifest_path = fp32_path.parent / "manifest.json"
+    manifest_path.write_text(
+        json.dumps(manifest_payload, ensure_ascii=False, indent=2) + "\n",
+        encoding="utf-8",
+    )
+    print(f"[INFO] メタデータ自動生成完了: {labels_json_path}, {versions_json_path}, {manifest_path}")
 
 
 def main() -> int:

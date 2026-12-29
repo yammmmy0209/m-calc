@@ -1,0 +1,300 @@
+import {
+  isValidTileCode,
+  type HandInput,
+  type Meld,
+  type MeldType,
+  type RiichiState,
+  type RoundContext,
+  type TileCode,
+  type Wind,
+  type WinType,
+} from '@mahjong/mahjong-core';
+import type { ModelLabel } from '@mahjong/model-assets';
+import type {
+  AnalyzedMeld,
+  AnalyzedTile,
+  HandLayoutResult,
+  LayoutWarning,
+  TileCandidate,
+} from '@mahjong/vision-core';
+
+/** Step 2 で編集可能な牌データ */
+export interface EditableTile {
+  readonly id: string;
+  readonly tile: TileCode;
+  readonly rawLabel: ModelLabel;
+  readonly confidence: number;
+  readonly candidates: readonly TileCandidate[];
+  readonly isLowConfidence: boolean;
+  readonly isRotated: boolean;
+}
+
+/** Step 2 で編集可能な副露ブロック */
+export interface EditableMeld {
+  readonly id: string;
+  readonly type: MeldType;
+  readonly tiles: readonly EditableTile[];
+  readonly ambiguous: boolean;
+}
+
+/** Step 2〜3 で保持する手牌・ドラ状態 */
+export interface EditableHandState {
+  readonly closedTiles: readonly EditableTile[];
+  readonly winTile: EditableTile | null;
+  readonly melds: readonly EditableMeld[];
+  readonly winTileUncertain: boolean;
+  readonly doraIndicators: readonly TileCode[];
+  readonly uraDoraIndicators: readonly TileCode[];
+  readonly kitaCount: number;
+}
+
+/** Step 3 の明示選択用ドラフト場況（未選択項目は null） */
+export interface DraftRoundContext {
+  readonly isDealer: boolean | null;
+  readonly winType: WinType | null;
+  readonly riichi: RiichiState | null;
+  readonly ippatsu: boolean;
+  readonly roundWind: Wind | null;
+  readonly seatWind: Wind | null;
+  readonly honba: number;
+  readonly riichiSticks: number;
+  readonly rinshan: boolean;
+  readonly chankan: boolean;
+  readonly haitei: boolean;
+  readonly houtei: boolean;
+  readonly tenhou: boolean;
+  readonly chiihou: boolean;
+}
+
+let nextEditableId = 1;
+
+export function createEditableTile(
+  tile: TileCode,
+  overrides: Partial<EditableTile> = {},
+): EditableTile {
+  const id = overrides.id ?? `ed-${nextEditableId++}`;
+  return {
+    id,
+    tile,
+    rawLabel: overrides.rawLabel ?? tile,
+    confidence: overrides.confidence ?? 1,
+    candidates: overrides.candidates ?? [{ label: tile, confidence: 1 }],
+    isLowConfidence: overrides.isLowConfidence ?? false,
+    isRotated: overrides.isRotated ?? false,
+  };
+}
+
+function fromAnalyzedTile(t: AnalyzedTile): EditableTile {
+  return {
+    id: t.id,
+    tile: t.tile,
+    rawLabel: t.rawLabel,
+    confidence: t.confidence,
+    candidates: t.candidates,
+    isLowConfidence: t.isLowConfidence,
+    isRotated: t.isRotated,
+  };
+}
+
+function fromAnalyzedMeld(m: AnalyzedMeld): EditableMeld {
+  return {
+    id: m.id,
+    type: m.type,
+    tiles: m.tiles.map(fromAnalyzedTile),
+    ambiguous: m.ambiguous,
+  };
+}
+
+/** HandLayoutResult を Step 2 用の編集可能状態へ変換する */
+export function createEditableHandFromLayout(
+  layout: HandLayoutResult,
+): EditableHandState {
+  return {
+    closedTiles: layout.closedTiles.map(fromAnalyzedTile),
+    winTile: layout.winTile !== null ? fromAnalyzedTile(layout.winTile) : null,
+    melds: layout.melds.map(fromAnalyzedMeld),
+    winTileUncertain: layout.warnings.some((w) => w.code === 'WIN_TILE_UNCERTAIN'),
+    doraIndicators: [],
+    uraDoraIndicators: [],
+    kitaCount: 0,
+  };
+}
+
+/** 空の手動入力用状態を生成する */
+export function createEmptyEditableHand(): EditableHandState {
+  return {
+    closedTiles: [],
+    winTile: null,
+    melds: [],
+    winTileUncertain: false,
+    doraIndicators: [],
+    uraDoraIndicators: [],
+    kitaCount: 0,
+  };
+}
+
+/** すべて未選択の初期場況ドラフトを生成する */
+export function createInitialDraftRoundContext(): DraftRoundContext {
+  return {
+    isDealer: null,
+    winType: null,
+    riichi: null,
+    ippatsu: false,
+    roundWind: null,
+    seatWind: null,
+    honba: 0,
+    riichiSticks: 0,
+    rinshan: false,
+    chankan: false,
+    haitei: false,
+    houtei: false,
+    tenhou: false,
+    chiihou: false,
+  };
+}
+
+/** 現在の編集状態から 4 種の警告一覧をリアルタイム算出する */
+export function deriveCurrentWarnings(hand: EditableHandState): LayoutWarning[] {
+  const warnings: LayoutWarning[] = [];
+
+  const allTiles: EditableTile[] = [
+    ...hand.closedTiles,
+    ...(hand.winTile !== null ? [hand.winTile] : []),
+    ...hand.melds.flatMap((m) => m.tiles),
+  ];
+
+  const lowConfIds = allTiles.filter((t) => t.isLowConfidence).map((t) => t.id);
+  if (lowConfIds.length > 0) {
+    warnings.push({
+      code: 'LOW_CONFIDENCE_TILES',
+      message: '赤い枠の牌は自信がありません。合っているか確認してください',
+      affectedIds: lowConfIds,
+    });
+  }
+
+  const closedAndWin = hand.closedTiles.length + (hand.winTile !== null ? 1 : 0);
+  const expected = Math.max(0, 14 - hand.melds.length * 3);
+  const effectiveTotal = closedAndWin + hand.melds.length * 3;
+  if (closedAndWin !== expected || effectiveTotal !== 14) {
+    const diff = expected - closedAndWin;
+    warnings.push({
+      code: 'TILE_COUNT_MISMATCH',
+      message:
+        diff > 0
+          ? `牌が ${effectiveTotal} 枚しか見つかりませんでした（あと ${diff} 枚追加してください）`
+          : `牌が ${effectiveTotal} 枚見つかりました（不要な牌を ${Math.abs(diff)} 枚削除してください）`,
+    });
+  }
+
+  if (hand.winTileUncertain || hand.winTile === null) {
+    warnings.push({
+      code: 'WIN_TILE_UNCERTAIN',
+      message: '最後にあがった牌（ツモ・ロンした牌）をタップして選んでください',
+      ...(hand.winTile !== null ? { affectedIds: [hand.winTile.id] } : {}),
+    });
+  }
+
+  const ambiguousMeldIds = hand.melds.filter((m) => m.ambiguous).map((m) => m.id);
+  if (ambiguousMeldIds.length > 0) {
+    warnings.push({
+      code: 'AMBIGUOUS_MELD',
+      message: '鳴いた牌（ポン・チー・カン）の組み合わせを確認してください',
+      affectedIds: ambiguousMeldIds,
+    });
+  }
+
+  return warnings;
+}
+
+/** 必須場況の未選択ラベル一覧を返す（空配列なら計算可能） */
+export function getMissingRoundContextLabels(draft: DraftRoundContext): string[] {
+  const missing: string[] = [];
+  if (draft.isDealer === null) {
+    missing.push('あなたは？（親 / 子）');
+  }
+  if (draft.winType === null) {
+    missing.push('あがり方（ツモ / ロン）');
+  }
+  if (draft.riichi === null) {
+    missing.push('リーチの有無');
+  }
+  if (draft.roundWind === null) {
+    missing.push('場風');
+  }
+  if (draft.seatWind === null) {
+    missing.push('自分の風');
+  }
+  return missing;
+}
+
+/** 確定済みの DraftRoundContext を mahjong-core の RoundContext へ変換する */
+export function toRoundContext(draft: DraftRoundContext): RoundContext | null {
+  if (
+    draft.isDealer === null ||
+    draft.winType === null ||
+    draft.riichi === null ||
+    draft.roundWind === null ||
+    draft.seatWind === null
+  ) {
+    return null;
+  }
+
+  return {
+    isDealer: draft.isDealer,
+    winType: draft.winType,
+    roundWind: draft.roundWind,
+    seatWind: draft.seatWind,
+    riichi: draft.riichi,
+    ippatsu: draft.riichi !== 'none' && draft.ippatsu,
+    rinshan: draft.winType === 'tsumo' && draft.rinshan,
+    chankan: draft.winType === 'ron' && draft.chankan,
+    haitei: draft.winType === 'tsumo' && draft.haitei,
+    houtei: draft.winType === 'ron' && draft.houtei,
+    tenhou: draft.isDealer && draft.winType === 'tsumo' && draft.tenhou,
+    chiihou: !draft.isDealer && draft.winType === 'tsumo' && draft.chiihou,
+    honba: draft.honba,
+    riichiSticks: draft.riichiSticks,
+  };
+}
+
+/** EditableHandState を mahjong-core の HandInput へ変換する */
+export function toHandInput(hand: EditableHandState): HandInput | null {
+  if (hand.winTile === null) {
+    return null;
+  }
+
+  const melds: Meld[] = hand.melds.map((m) => ({
+    type: m.type,
+    tiles: m.tiles.map((t) => t.tile),
+  }));
+
+  return {
+    closedTiles: hand.closedTiles.map((t) => t.tile),
+    melds,
+    winTile: hand.winTile.tile,
+    doraIndicators: hand.doraIndicators,
+    uraDoraIndicators: hand.uraDoraIndicators,
+    kitaCount: hand.kitaCount,
+  };
+}
+
+/** 門前＋和了＋副露に含まれる全牌コード配列を返す（ドラ枚数リアルタイム表示用） */
+export function collectEditableTileCodes(hand: EditableHandState): TileCode[] {
+  const result: TileCode[] = [];
+  for (const t of hand.closedTiles) {
+    if (isValidTileCode(t.tile)) {
+      result.push(t.tile);
+    }
+  }
+  if (hand.winTile !== null && isValidTileCode(hand.winTile.tile)) {
+    result.push(hand.winTile.tile);
+  }
+  for (const m of hand.melds) {
+    for (const t of m.tiles) {
+      if (isValidTileCode(t.tile)) {
+        result.push(t.tile);
+      }
+    }
+  }
+  return result;
+}

@@ -184,6 +184,46 @@ function renderSouSticks(num: number, isRed: boolean) {
     </g>
   );
 
+  const diagStick = (
+    x1: number,
+    y1: number,
+    x2: number,
+    y2: number,
+    color: string,
+    key: string,
+  ) => {
+    const mx = (x1 + x2) / 2;
+    const my = (y1 + y2) / 2;
+    const dx = x2 - x1;
+    const dy = y2 - y1;
+    const len = Math.hypot(dx, dy) || 1;
+    // 竹の節（棒と垂直方向の短い白線）
+    const nx = (-dy / len) * 2.1;
+    const ny = (dx / len) * 2.1;
+    return (
+      <g key={key}>
+        <line
+          x1={x1}
+          y1={y1}
+          x2={x2}
+          y2={y2}
+          stroke={color}
+          strokeWidth="5.8"
+          strokeLinecap="round"
+        />
+        <line
+          x1={mx - nx}
+          y1={my - ny}
+          x2={mx + nx}
+          y2={my + ny}
+          stroke="#fffdf7"
+          strokeWidth="1.6"
+          strokeLinecap="round"
+        />
+      </g>
+    );
+  };
+
   if (num === 1) {
     // 1索：鳥モチーフ風の象徴アイコン
     return (
@@ -248,12 +288,19 @@ function renderSouSticks(num: number, isRed: boolean) {
         </g>
       );
     case 8:
+      // 8索：実牌と同じ上段「M」・下段「W」シルエット（6索と明確に区別できる8本構成）
       return (
         <g>
-          {[18, 30, 42].map((x, idx) => stick(x, 15, 18, c(green), `s8-t-${idx}`))}
-          <path d="M18 42 L30 35 L42 42" fill="none" stroke={c(green)} strokeWidth="4.5" strokeLinecap="round" />
-          <path d="M18 45 L30 52 L42 45" fill="none" stroke={c(green)} strokeWidth="4.5" strokeLinecap="round" />
-          {[18, 30, 42].map((x, idx) => stick(x, 54, 16, c(green), `s8-b-${idx}`))}
+          {/* 上段 M（左右の縦棒2本＋中央へ下る斜め棒2本） */}
+          {stick(15, 13, 24, c(green), 's8-tl')}
+          {stick(45, 13, 24, c(green), 's8-tr')}
+          {diagStick(16.5, 16, 30, 34, c(green), 's8-ml')}
+          {diagStick(43.5, 16, 30, 34, c(green), 's8-mr')}
+          {/* 下段 W（左右の縦棒2本＋中央へ上がる斜め棒2本） */}
+          {stick(15, 45, 24, c(green), 's8-bl')}
+          {stick(45, 45, 24, c(green), 's8-br')}
+          {diagStick(16.5, 66, 30, 48, c(green), 's8-wl')}
+          {diagStick(43.5, 66, 30, 48, c(green), 's8-wr')}
         </g>
       );
     default:

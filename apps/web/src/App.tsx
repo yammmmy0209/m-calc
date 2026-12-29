@@ -6,9 +6,14 @@ import {
   type ScoreCalculationOutcome,
 } from '@mahjong/mahjong-core';
 import { DefaultHandLayoutAnalyzer } from '@mahjong/vision-core';
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { createTileDetector, resolveDetectorMode } from './adapters/detectorFactory.js';
-import type { CapturedImage, MockScenarioId } from './adapters/detectorTypes.js';
+import {
+  DetectorError,
+  type CapturedImage,
+  type DetectionFeedback,
+  type MockScenarioId,
+} from './adapters/detectorTypes.js';
 import { loadRuleConfig, saveRuleConfig } from './adapters/storageAdapter.js';
 import { SettingsModal } from './components/SettingsModal.js';
 import { CaptureStep } from './features/CaptureStep.js';
@@ -46,7 +51,16 @@ export function App() {
   const [selectedScenario, setSelectedScenario] =
     useState<MockScenarioId>('normal_closed');
   const [isAnalyzing, setIsAnalyzing] = useState(false);
+  const [detectionFeedback, setDetectionFeedback] =
+    useState<DetectionFeedback | null>(null);
   const [capturedImage, setCapturedImage] = useState<CapturedImage | null>(null);
+
+  useEffect(() => {
+    const detector = detectorRef.current;
+    return () => {
+      void detector.dispose?.();
+    };
+  }, []);
 
   const [hand, setHand] = useState<EditableHandState>(() =>
     createEmptyEditableHand(),
@@ -81,10 +95,24 @@ export function App() {
     scenarioOverride?: MockScenarioId,
   ) => {
     setIsAnalyzing(true);
+    setDetectionFeedback(null);
     try {
       const scenario = scenarioOverride ?? selectedScenario;
       detectorRef.current.setMockScenario?.(scenario);
       const detection = await detectorRef.current.detect(image);
+
+      // 0 枚検出時は初心者向け案内と「再撮影／手動入力」フォールバックを表示する
+      if (detection.detections.length === 0) {
+        setDetectionFeedback({
+          code: 'NO_TILES_DETECTED',
+          title: '写真から麻雀牌を見つけられませんでした',
+          message:
+            '牌が暗すぎる・小さすぎる・枠からはみ出している可能性があります。',
+          hint: '明るい場所で手牌を横長の枠いっぱいに合わせて撮り直すか、「手動で牌を選ぶ」をお試しください。',
+        });
+        return;
+      }
+
       const layout = analyzer.analyze(
         detection.detections,
         detection.imageAspectRatio,
@@ -95,12 +123,32 @@ export function App() {
       setCalculatedOutcome(null);
       setCalculatedContext(null);
       setStep(2);
+    } catch (err) {
+      if (err instanceof DetectorError) {
+        setDetectionFeedback({
+          code: err.code,
+          title: err.userTitle,
+          message: err.message,
+          hint: err.userHint,
+        });
+      } else {
+        setDetectionFeedback({
+          code: 'INFERENCE_FAILED',
+          title: '写真の読み取りに失敗しました',
+          message:
+            err instanceof Error
+              ? err.message
+              : 'AI 認識の処理中に予期しないエラーが発生しました。',
+          hint: 'もう一度撮影し直すか、「手動で牌を選ぶ」からそのまま点数計算できます。',
+        });
+      }
     } finally {
       setIsAnalyzing(false);
     }
   };
 
   const handleStartManualInput = () => {
+    setDetectionFeedback(null);
     setCapturedImage(null);
     setHand(createEmptyEditableHand());
     setDraftContext(createInitialDraftRoundContext());
@@ -236,6 +284,8 @@ export function App() {
             detectorMode={detectorMode}
             selectedScenario={selectedScenario}
             isAnalyzing={isAnalyzing}
+            detectionFeedback={detectionFeedback}
+            onClearFeedback={() => setDetectionFeedback(null)}
             onSelectScenario={setSelectedScenario}
             onCaptureComplete={handleCaptureComplete}
             onStartManualInput={handleStartManualInput}

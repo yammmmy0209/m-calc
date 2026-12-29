@@ -59,6 +59,8 @@ describe('@mahjong/model-assets', () => {
     expect(MODEL_VERSIONS.preprocess.letterboxPaddingColor).toEqual([114, 114, 114]);
     expect(MODEL_VERSIONS.preprocess.normalizeRange).toEqual([0, 1]);
     expect(MODEL_VERSIONS.preprocess.nmsInGraph).toBe(false);
+    expect(MODEL_VERSIONS.preprocess.inputTensorName).toBe('images');
+    expect(MODEL_VERSIONS.preprocess.outputTensorName).toBe('output0');
 
     expect(MODEL_VERSIONS.variants.fp16.filename).toBe('mahjong-yolo11n-fp16.onnx');
     expect(MODEL_VERSIONS.variants.fp32.filename).toBe('mahjong-yolo11n-fp32.onnx');

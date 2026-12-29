@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type {
   CapturedImage,
+  DetectionFeedback,
   DetectorMode,
   MockScenarioId,
 } from '../adapters/detectorTypes.js';
@@ -19,6 +20,8 @@ export interface CaptureStepProps {
   readonly detectorMode: DetectorMode;
   readonly selectedScenario: MockScenarioId;
   readonly isAnalyzing: boolean;
+  readonly detectionFeedback: DetectionFeedback | null;
+  readonly onClearFeedback: () => void;
   readonly onSelectScenario: (scenario: MockScenarioId) => void;
   readonly onCaptureComplete: (image: CapturedImage, scenarioOverride?: MockScenarioId) => void;
   readonly onStartManualInput: () => void;
@@ -31,6 +34,8 @@ export function CaptureStep({
   detectorMode,
   selectedScenario,
   isAnalyzing,
+  detectionFeedback,
+  onClearFeedback,
   onSelectScenario,
   onCaptureComplete,
   onStartManualInput,
@@ -127,6 +132,43 @@ export function CaptureStep({
 
   return (
     <div className="space-y-4">
+      {/* モデル未配置・推論失敗・0 枚検出時の初心者向けフォールバック案内 */}
+      {detectionFeedback !== null && (
+        <section
+          role="alert"
+          className="rounded-3xl border border-amber-300 bg-amber-50 p-4 shadow-sm"
+        >
+          <p className="text-sm font-extrabold text-amber-950">
+            {detectionFeedback.title}
+          </p>
+          <p className="mt-1 text-xs leading-relaxed text-amber-900">
+            {detectionFeedback.message}
+          </p>
+          <p className="mt-1.5 rounded-xl bg-white/80 px-3 py-2 text-xs leading-relaxed text-slate-700">
+            {detectionFeedback.hint}
+          </p>
+          <div className="mt-3 grid grid-cols-2 gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                onClearFeedback();
+                void handleStartCamera();
+              }}
+              className="min-h-11 rounded-xl border border-amber-400 bg-white px-3 text-xs font-bold text-amber-950"
+            >
+              もう一度撮影する
+            </button>
+            <button
+              type="button"
+              onClick={onStartManualInput}
+              className="min-h-11 rounded-xl bg-emerald-700 px-3 text-xs font-bold text-white shadow-sm"
+            >
+              手動で牌を選ぶ
+            </button>
+          </div>
+        </section>
+      )}
+
       {/* 横長ガイド枠付きカメラエリア */}
       <section className="overflow-hidden rounded-3xl border border-emerald-900/15 bg-slate-900 text-white shadow-lg">
         <div className="relative aspect-16/10 w-full bg-gradient-to-br from-emerald-950 via-emerald-900 to-slate-900">

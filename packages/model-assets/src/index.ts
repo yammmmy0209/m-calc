@@ -53,13 +53,15 @@ export interface LabelsConfig {
   readonly datasetAliases: Readonly<Record<string, ModelLabel>>;
 }
 
-/** 推論前処理パラメータ */
+/** 推論前処理・入出力テンソルパラメータ */
 export interface PreprocessConfig {
   readonly inputWidth: number;
   readonly inputHeight: number;
   readonly letterboxPaddingColor: readonly [number, number, number];
   readonly normalizeRange: readonly [number, number];
   readonly nmsInGraph: boolean;
+  readonly inputTensorName: string;
+  readonly outputTensorName: string;
 }
 
 /** データセット帰属情報（CC BY 4.0） */
@@ -122,6 +124,8 @@ export const MODEL_VERSIONS: ModelVersionsConfig = {
     ],
     normalizeRange: versionsJson.preprocess.normalizeRange as [number, number],
     nmsInGraph: versionsJson.preprocess.nmsInGraph,
+    inputTensorName: versionsJson.preprocess.inputTensorName,
+    outputTensorName: versionsJson.preprocess.outputTensorName,
   },
   variants: {
     fp16: {

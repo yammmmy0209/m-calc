@@ -1,0 +1,2 @@
+# 学習済み ONNX モデル配置ディレクトリ
+# ml/train_and_export.py の出力（mahjong-yolo11n-fp16.onnx / mahjong-yolo11n-fp32.onnx）をここへ配置します。

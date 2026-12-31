@@ -1,20 +1,23 @@
 import { calculateScore, DEFAULT_RULE_CONFIG } from '@mahjong/mahjong-core';
 import { DefaultHandLayoutAnalyzer } from '@mahjong/vision-core';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   createMockCapturedImage,
   MockTileDetector,
 } from '../adapters/mockTileDetector.js';
+import { scrollToPageTop } from '../adapters/viewportAdapter.js';
 import {
   appendTileToHand,
   countBaseTileUsage,
   createEditableHandFromLayout,
+  createEditableTile,
   createEmptyEditableHand,
   createInitialDraftRoundContext,
   deriveCurrentWarnings,
   getMissingRoundContextLabels,
   removeLastTileFromHand,
   removeTileFromHand,
+  sortHandForResultDisplay,
   toHandInput,
   toRoundContext,
 } from '../types/handEditor.js';
@@ -147,5 +150,84 @@ describe('Web MockTileDetector + HandLayout + mahjong-core E2E フロー', () =>
     expect(countBaseTileUsage(hand).get('5m')).toBe(4);
     expect(appendTileToHand(hand, '5m').addedTo).toBeNull();
     expect(appendTileToHand(hand, '0m').addedTo).toBeNull();
+  });
+
+  it('計算結果表示向けに門前手牌とチー副露を理牌し、あがり牌は独立維持・元手牌は非破壊で保つ', () => {
+    const unsortedHand = {
+      ...createEmptyEditableHand(),
+      closedTiles: [
+        createEditableTile('7z'),
+        createEditableTile('3s'),
+        createEditableTile('0m'),
+        createEditableTile('1p'),
+        createEditableTile('5m'),
+        createEditableTile('1z'),
+        createEditableTile('4m'),
+        createEditableTile('6m'),
+        createEditableTile('2s'),
+        createEditableTile('1s'),
+      ],
+      winTile: createEditableTile('2p'),
+      melds: [
+        {
+          id: 'm-chi',
+          type: 'chi' as const,
+          tiles: [
+            createEditableTile('6p', { isRotated: true }),
+            createEditableTile('4p'),
+            createEditableTile('0p'),
+          ],
+          ambiguous: false,
+        },
+      ],
+    };
+
+    const sorted = sortHandForResultDisplay(unsortedHand);
+
+    // 萬子 → 筒子 → 索子 → 字牌、同数 5 は通常 5 → 赤 5 の順に理牌されること
+    expect(sorted.closedTiles.map((t) => t.tile)).toEqual([
+      '4m', '5m', '0m', '6m', '1p', '1s', '2s', '3s', '1z', '7z',
+    ]);
+    // あがり牌は門前に混ざらず維持されること
+    expect(sorted.winTile?.tile).toBe('2p');
+    // チー副露は昇順に整列されること
+    expect(sorted.melds[0]?.tiles.map((t) => t.tile)).toEqual(['4p', '0p', '6p']);
+    // 元の手牌配列は変更されないこと
+    expect(unsortedHand.closedTiles.map((t) => t.tile)).toEqual([
+      '7z', '3s', '0m', '1p', '5m', '1z', '4m', '6m', '2s', '1s',
+    ]);
+  });
+
+  it('画面遷移用 scrollToPageTop がページ最上部へスクロールする', () => {
+    const scrollTo = vi.fn();
+    const prevWindow = globalThis.window;
+    const prevDocument = globalThis.document;
+    const docEl = { scrollTop: 320 };
+    const bodyEl = { scrollTop: 180 };
+
+    Object.defineProperty(globalThis, 'window', {
+      configurable: true,
+      value: { scrollTo },
+    });
+    Object.defineProperty(globalThis, 'document', {
+      configurable: true,
+      value: { documentElement: docEl, body: bodyEl },
+    });
+
+    try {
+      scrollToPageTop();
+      expect(scrollTo).toHaveBeenCalledWith({ top: 0, left: 0, behavior: 'auto' });
+      expect(docEl.scrollTop).toBe(0);
+      expect(bodyEl.scrollTop).toBe(0);
+    } finally {
+      Object.defineProperty(globalThis, 'window', {
+        configurable: true,
+        value: prevWindow,
+      });
+      Object.defineProperty(globalThis, 'document', {
+        configurable: true,
+        value: prevDocument,
+      });
+    }
   });
 });

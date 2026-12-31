@@ -22,6 +22,7 @@ import {
   type ModelCacheState,
 } from './adapters/modelCacheAdapter.js';
 import { loadRuleConfig, saveRuleConfig } from './adapters/storageAdapter.js';
+import { scrollToPageTop } from './adapters/viewportAdapter.js';
 import { SettingsModal } from './components/SettingsModal.js';
 import { CaptureStep } from './features/CaptureStep.js';
 import { HandReviewStep } from './features/HandReviewStep.js';
@@ -124,6 +125,11 @@ export function App() {
       void detector.dispose?.();
     };
   }, [runBackgroundPrefetch]);
+
+  // ステップ遷移時は必ずページ最上部へ戻す
+  useEffect(() => {
+    scrollToPageTop();
+  }, [step]);
 
   const handleUpdateRule = (next: RuleConfig) => {
     setRule(next);

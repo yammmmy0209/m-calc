@@ -7,7 +7,10 @@ import {
 import { useState } from 'react';
 import { HelpTip } from '../components/HelpTip.js';
 import { MahjongTile } from '../components/MahjongTile.js';
-import type { EditableHandState } from '../types/handEditor.js';
+import {
+  sortHandForResultDisplay,
+  type EditableHandState,
+} from '../types/handEditor.js';
 
 export interface ScoreResultStepProps {
   readonly outcome: ScoreCalculationOutcome;
@@ -90,6 +93,7 @@ export function ScoreResultStep({
 
   const { result } = outcome;
   const { payment, dora } = result;
+  const displayHand = sortHandForResultDisplay(hand);
 
   // 噛み砕いた符の計算式テキスト
   const fuFormulaSummary = result.isYakuman
@@ -128,9 +132,6 @@ export function ScoreResultStep({
           )}
         </div>
 
-        <p className="text-xs font-bold text-emerald-200">
-          申告フレーズ
-        </p>
         <p
           data-testid="declaration-text"
           className="mt-1 text-3xl leading-snug font-black tracking-tight text-white"
@@ -155,7 +156,7 @@ export function ScoreResultStep({
                 子 {payment.nonDealerPayerCount ?? (rule.playerCount - 1)} 人から各自
               </span>
               <span className="shrink-0 whitespace-nowrap text-xl font-black text-amber-300">
-                {formatNumber(payment.nonDealerPay)} 点 オール
+                {formatNumber(payment.nonDealerPay)} 点
               </span>
             </div>
           ) : (
@@ -196,21 +197,21 @@ export function ScoreResultStep({
         </div>
       </section>
 
-      {/* 手牌サマリー */}
+      {/* 手牌サマリー（あがり役が分かりやすいよう門前・チーを理牌して表示） */}
       <section className="rounded-3xl border border-slate-200 bg-white px-3 py-3.5 shadow-sm">
         <p className="mb-2 text-xs font-bold text-slate-500">計算した手牌</p>
         <div className="flex flex-nowrap items-end gap-0.5 overflow-x-auto px-1.5 pt-1 pb-1">
-          {hand.closedTiles.map((t) => (
+          {displayHand.closedTiles.map((t) => (
             <div key={t.id} className="flex-1 min-w-[18px] max-w-[30px]">
               <MahjongTile tile={t.tile} fluid />
             </div>
           ))}
-          {hand.winTile !== null && (
+          {displayHand.winTile !== null && (
             <div className="ml-1.5 flex-1 min-w-[18px] max-w-[30px]">
-              <MahjongTile tile={hand.winTile.tile} fluid isWinTile />
+              <MahjongTile tile={displayHand.winTile.tile} fluid isWinTile />
             </div>
           )}
-          {hand.melds.map((m) => (
+          {displayHand.melds.map((m) => (
             <span
               key={m.id}
               className="ml-1.5 inline-flex shrink-0 items-end gap-0.5 rounded-lg bg-slate-100 px-1 py-0.5"

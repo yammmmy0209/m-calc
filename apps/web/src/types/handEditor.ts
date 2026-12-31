@@ -1,6 +1,8 @@
 import {
+  isRedTile,
   isValidTileCode,
   normalizeTile,
+  tileToIndex,
   type BaseTileCode,
   type HandInput,
   type Meld,
@@ -436,4 +438,41 @@ export function removeLastTileFromHand(
     };
   }
   return hand;
+}
+
+/**
+ * 牌コードを麻雀の理牌順（萬子 → 筒子 → 索子 → 字牌、各スート昇順、同数5は通常5→赤5）で比較する
+ */
+export function compareTileCode(a: TileCode, b: TileCode): number {
+  const indexDiff = tileToIndex(a) - tileToIndex(b);
+  if (indexDiff !== 0) {
+    return indexDiff;
+  }
+  return (isRedTile(a) ? 1 : 0) - (isRedTile(b) ? 1 : 0);
+}
+
+/**
+ * EditableTile 配列を理牌順へ非破壊ソートする
+ */
+export function sortTilesForDisplay(
+  tiles: readonly EditableTile[],
+): EditableTile[] {
+  return [...tiles].sort((a, b) => compareTileCode(a.tile, b.tile));
+}
+
+/**
+ * 計算結果画面向けに手牌を理牌する（門前手牌を理牌、チー副露も昇順化、あがり牌は右端維持）
+ */
+export function sortHandForResultDisplay(
+  hand: EditableHandState,
+): EditableHandState {
+  return {
+    ...hand,
+    closedTiles: sortTilesForDisplay(hand.closedTiles),
+    melds: hand.melds.map((meld) =>
+      meld.type === 'chi'
+        ? { ...meld, tiles: sortTilesForDisplay(meld.tiles) }
+        : meld,
+    ),
+  };
 }

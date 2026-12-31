@@ -328,7 +328,10 @@ export function SettingsModal({
               <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 rounded-xl bg-white px-3 py-2">
                 <div>
                   <p className="font-bold text-slate-800">
-                    モデル定義: v{modelCacheState.modelVersion}
+                    モデル定義:{' '}
+                    {modelCacheState.modelVersion.startsWith('v')
+                      ? modelCacheState.modelVersion
+                      : `v${modelCacheState.modelVersion}`}
                   </p>
                   <p className="text-[11px] text-slate-500">
                     {modelCacheState.message}

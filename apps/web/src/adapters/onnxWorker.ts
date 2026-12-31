@@ -226,12 +226,13 @@ self.onmessage = async (event: MessageEvent<OnnxWorkerRequest>) => {
         throw new Error('推論セッションを初期化できませんでした。');
       }
 
+      const activeVariantMeta = req.versions.variants[activeVariant];
       const inputName = resolveTensorName(
-        req.versions.preprocess.inputTensorName,
+        activeVariantMeta.inputName ?? req.versions.preprocess.inputTensorName,
         session.inputNames,
       );
       const outputName = resolveTensorName(
-        req.versions.preprocess.outputTensorName,
+        activeVariantMeta.outputName ?? req.versions.preprocess.outputTensorName,
         session.outputNames,
       );
 
@@ -278,6 +279,13 @@ self.onmessage = async (event: MessageEvent<OnnxWorkerRequest>) => {
 
         const detections = parseYoloOutput(rawOutput, req.transform, {
           labels: MODEL_LABELS,
+          ...(req.versions.postprocess !== undefined
+            ? {
+                confidenceThreshold:
+                  req.versions.postprocess.defaultConfidenceThreshold,
+                iouThreshold: req.versions.postprocess.defaultIouThreshold,
+              }
+            : {}),
         });
 
         const res: OnnxWorkerResponse = {

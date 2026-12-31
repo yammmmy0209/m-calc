@@ -1,34 +1,86 @@
 {
-  "schemaVersion": "1.0.0",
-  "modelVersion": "0.1.0-initial",
-  "baseModel": "YOLO11n",
+  "modelVersion": "v1.1.0",
+  "architecture": "yolo11s",
+  "exportedAt": "2026-12-29T20:54:17.309057+00:00",
+  "numClasses": 38,
+  "opset": 17,
   "preprocess": {
-    "inputWidth": 640,
-    "inputHeight": 640,
-    "letterboxPaddingColor": [114, 114, 114],
-    "normalizeRange": [0, 1],
-    "nmsInGraph": false,
-    "inputTensorName": "images",
-    "outputTensorName": "output0"
+    "inputWidth": 768,
+    "inputHeight": 768,
+    "colorFormat": "RGB",
+    "layout": "NCHW",
+    "normalizeRange": [
+      0.0,
+      1.0
+    ],
+    "letterbox": true,
+    "letterboxPadRGB": [
+      114,
+      114,
+      114
+    ]
+  },
+  "postprocess": {
+    "outputFormat": "yolo_v8_v11_raw",
+    "boxFormat": "cxcywh_pixels",
+    "nmsIncludedInGraph": false,
+    "defaultConfidenceThreshold": 0.35,
+    "defaultIouThreshold": 0.45
   },
   "variants": {
-    "fp16": {
-      "filename": "mahjong-yolo11n-fp16.onnx",
-      "precision": "fp16",
-      "recommendedBackend": "webgpu"
-    },
     "fp32": {
-      "filename": "mahjong-yolo11n-fp32.onnx",
-      "precision": "fp32",
-      "recommendedBackend": "wasm"
+      "file": "mahjong-yolo11s-fp32.onnx",
+      "sizeBytes": 37941861,
+      "inputName": "images",
+      "inputShape": [
+        1,
+        3,
+        768,
+        768
+      ],
+      "outputName": "output0",
+      "outputShape": [
+        1,
+        42,
+        12096
+      ]
+    },
+    "fp16": {
+      "file": "mahjong-yolo11s-fp16.onnx",
+      "sizeBytes": 19014227,
+      "inputName": "images",
+      "inputShape": [
+        1,
+        3,
+        768,
+        768
+      ],
+      "outputName": "output0",
+      "outputShape": [
+        1,
+        42,
+        12096
+      ]
     }
   },
-  "attribution": {
-    "datasetName": "majmaster/master-oez61",
-    "datasetVersion": "v7",
-    "author": "majmaster",
+  "metrics": {
+    "val": {
+      "precision": 0.9981,
+      "recall": 0.9909,
+      "mAP50": 0.9941,
+      "mAP50_95": 0.9195
+    },
+    "test": {
+      "precision": 0.9945,
+      "recall": 0.9937,
+      "mAP50": 0.9945,
+      "mAP50_95": 0.9206
+    }
+  },
+  "datasetAttribution": {
+    "name": "majmaster/master-oez61",
+    "version": 7,
     "url": "https://universe.roboflow.com/majmaster/master-oez61",
-    "license": "CC BY 4.0",
-    "licenseUrl": "https://creativecommons.org/licenses/by/4.0/"
+    "license": "CC BY 4.0"
   }
 }

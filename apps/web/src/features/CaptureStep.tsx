@@ -292,7 +292,9 @@ export function CaptureStep({
                   : modelCacheState.phase === 'ready'
                     ? '準備完了'
                     : modelCacheState.isOnline
-                      ? `v${modelCacheState.modelVersion}`
+                      ? modelCacheState.modelVersion.startsWith('v')
+                        ? modelCacheState.modelVersion
+                        : `v${modelCacheState.modelVersion}`
                       : 'OFFLINE'}
               </span>
             </div>

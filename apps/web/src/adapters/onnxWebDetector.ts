@@ -373,12 +373,13 @@ export class OnnxWebTileDetector implements WebTileDetector {
       throw createInferenceFailedError('推論セッションが未初期化です。');
     }
 
+    const activeVariantMeta = this.versions.variants[this.activeVariant];
     const inputName = resolveTensorName(
-      this.versions.preprocess.inputTensorName,
+      activeVariantMeta.inputName ?? this.versions.preprocess.inputTensorName,
       session.inputNames,
     );
     const outputName = resolveTensorName(
-      this.versions.preprocess.outputTensorName,
+      activeVariantMeta.outputName ?? this.versions.preprocess.outputTensorName,
       session.outputNames,
     );
 
@@ -422,6 +423,13 @@ export class OnnxWebTileDetector implements WebTileDetector {
 
       const detections = parseYoloOutput(rawOutput, preprocessed.transform, {
         labels: MODEL_LABELS,
+        ...(this.versions.postprocess !== undefined
+          ? {
+              confidenceThreshold:
+                this.versions.postprocess.defaultConfidenceThreshold,
+              iouThreshold: this.versions.postprocess.defaultIouThreshold,
+            }
+          : {}),
         ...this.postprocessOptions,
       });
 

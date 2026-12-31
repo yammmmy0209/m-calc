@@ -89,7 +89,7 @@ function buildSyntheticYoloOutput(
 }
 
 describe('OnnxWebTileDetector 前処理・モックセッション・vision-core 結合テスト', () => {
-  it('versions.json の入力サイズ（640x640）と余白色（[114, 114, 114]）で正しくレターボックス前処理される', () => {
+  it('versions.json の入力サイズと余白色（[114, 114, 114]）で正しくレターボックス前処理される', () => {
     const { inputWidth, inputHeight, letterboxPaddingColor } =
       MODEL_VERSIONS.preprocess;
     const dummy = createDummyCapturedImage(320, 160, [255, 0, 128, 255]);
@@ -304,10 +304,12 @@ describe('OnnxWebTileDetector 前処理・モックセッション・vision-core
   });
 
   it('モデル未配置（404 / HTML フォールバック）や推論例外でも安全に DetectorError を返し Tensor を解放する', async () => {
+    const fp32Url = `/models/${MODEL_VERSIONS.variants.fp32.filename}`;
+
     // 404 応答
     await expect(
       fetchModelBytesWithValidation(
-        '/models/mahjong-yolo11n-fp32.onnx',
+        fp32Url,
         MODEL_VERSIONS.modelVersion,
         async () => new Response('Not Found', { status: 404 }),
       ),
@@ -318,7 +320,7 @@ describe('OnnxWebTileDetector 前処理・モックセッション・vision-core
     // SPA HTML フォールバック応答（200 OK だが text/html）
     await expect(
       fetchModelBytesWithValidation(
-        '/models/mahjong-yolo11n-fp32.onnx',
+        fp32Url,
         MODEL_VERSIONS.modelVersion,
         async () =>
           new Response('<!doctype html><html></html>', {

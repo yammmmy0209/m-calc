@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
+import { attachDismissibleLayer } from '../adapters/dialogAdapter.js';
 
 export interface HelpTipProps {
   readonly title: string;
@@ -6,39 +7,72 @@ export interface HelpTipProps {
 }
 
 /**
- * 麻雀初心者向けの専門用語ミニ解説ポップオーバー（? アイコン）
+ * 麻雀初心者向けの専門用語ミニ解説（? アイコン）
+ * 画面端でもはみ出さないよう中央配置の小ダイアログとして表示し、外側タップ・Escape で閉じる
  */
 export function HelpTip({ title, description }: HelpTipProps) {
   const [open, setOpen] = useState(false);
+  const popoverRef = useRef<HTMLDivElement | null>(null);
+  const titleId = useId();
+
+  useEffect(() => {
+    if (!open || popoverRef.current === null) {
+      return;
+    }
+    return attachDismissibleLayer(popoverRef.current, () => setOpen(false));
+  }, [open]);
 
   return (
-    <span className="relative inline-flex items-center">
+    <span className="inline-flex items-center">
       <button
         type="button"
         onClick={() => setOpen((prev) => !prev)}
         aria-label={`${title}の説明を見る`}
         aria-expanded={open}
-        className="ml-1 inline-flex h-5 w-5 items-center justify-center rounded-full border border-slate-300 bg-white text-xs font-bold text-slate-600 transition hover:border-emerald-500 hover:text-emerald-700"
+        aria-controls={open ? titleId : undefined}
+        className="ml-1.5 inline-flex size-5 items-center justify-center rounded-full border border-stone-300 bg-white text-[11px] font-semibold text-stone-600 transition-colors duration-150 hover:border-stone-500 hover:text-stone-900"
       >
         ?
       </button>
       {open && (
-        <div
-          role="dialog"
-          aria-label={title}
-          className="absolute top-6 left-1/2 z-40 w-60 -translate-x-1/2 rounded-xl border border-emerald-200 bg-white p-3 text-left text-xs leading-relaxed text-slate-700 shadow-lg"
-        >
-          <div className="mb-1 flex items-center justify-between gap-2">
-            <span className="font-bold text-emerald-900">{title}</span>
-            <button
-              type="button"
-              onClick={() => setOpen(false)}
-              className="rounded px-1.5 py-0.5 text-[11px] font-semibold text-slate-500 hover:bg-slate-100"
-            >
-              閉じる
-            </button>
+        <div className="fixed inset-x-0 bottom-20 z-50 flex justify-center px-4 sm:bottom-24">
+          <div
+            ref={popoverRef}
+            id={titleId}
+            role="dialog"
+            aria-label={title}
+            className="w-full max-w-sm rounded-xl border border-stone-200 bg-white p-3.5 text-left shadow-lg"
+          >
+            <div className="mb-1 flex items-center justify-between gap-2">
+              <span className="text-xs font-semibold text-stone-900 text-balance">
+                {title}
+              </span>
+              <button
+                type="button"
+                onClick={() => setOpen(false)}
+                aria-label="解説を閉じる"
+                className="inline-flex size-7 items-center justify-center rounded-lg text-stone-500 transition-colors duration-150 hover:bg-stone-100 hover:text-stone-900"
+              >
+                <svg
+                  width="14"
+                  height="14"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="M18 6 6 18" />
+                  <path d="m6 6 12 12" />
+                </svg>
+              </button>
+            </div>
+            <p className="text-xs leading-relaxed text-stone-600 text-pretty">
+              {description}
+            </p>
           </div>
-          <p>{description}</p>
         </div>
       )}
     </span>

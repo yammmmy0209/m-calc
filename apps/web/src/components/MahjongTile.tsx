@@ -465,13 +465,13 @@ export function MahjongTile({
     tile === 'back' ? '裏向き牌' : getTileName(tile as TileCode);
 
   const frameClass = isLowConfidence
-    ? 'ring-2 ring-red-500 ring-offset-1'
+    ? 'ring-2 ring-red-600 ring-offset-1 ring-offset-white'
     : isUncertainWin
-      ? 'ring-2 ring-amber-400 ring-offset-1'
+      ? 'ring-2 ring-amber-500 ring-offset-1 ring-offset-white'
       : isWinTile
-        ? 'ring-2 ring-amber-500 ring-offset-1 shadow-md'
+        ? 'ring-2 ring-amber-500 ring-offset-1 ring-offset-white'
         : selected
-          ? 'ring-2 ring-emerald-600 ring-offset-1'
+          ? 'ring-2 ring-emerald-800 ring-offset-1 ring-offset-white'
           : '';
 
   const svgContent = (
@@ -481,14 +481,14 @@ export function MahjongTile({
       viewBox={rotated ? '0 0 84 60' : '0 0 60 84'}
       className={
         fluid
-          ? 'block h-auto w-full select-none drop-shadow-[0_2px_2px_rgba(15,23,42,0.18)]'
-          : 'block select-none drop-shadow-[0_2px_2px_rgba(15,23,42,0.18)]'
+          ? 'block h-auto w-full select-none drop-shadow-[0_1px_1px_rgba(28,25,23,0.16)]'
+          : 'block select-none drop-shadow-[0_1px_1px_rgba(28,25,23,0.16)]'
       }
       aria-hidden="true"
     >
       <g transform={rotated ? 'translate(84 0) rotate(90)' : undefined}>
         {/* 牌の立体的な背面フチ（雀卓グリーン） */}
-        <rect x="1" y="2" width="58" height="81" rx="9" fill="#15803d" />
+        <rect x="1" y="2" width="58" height="81" rx="9" fill="#166534" />
         {/* 象牙色の牌面 */}
         <rect
           x="1"
@@ -496,8 +496,8 @@ export function MahjongTile({
           width="58"
           height="78"
           rx="8"
-          fill="#fffdf7"
-          stroke={isLowConfidence ? '#ef4444' : isWinTile ? '#d97706' : '#cbd5e1'}
+          fill="#fafaf7"
+          stroke={isLowConfidence ? '#dc2626' : isWinTile ? '#d97706' : '#d6d3d1'}
           strokeWidth={isLowConfidence || isWinTile ? '2.5' : '1.5'}
         />
         {renderTileFace(tile)}
@@ -511,10 +511,11 @@ export function MahjongTile({
         {svgContent}
         {isLowConfidence && (
           <span
-            className={`absolute flex items-center justify-center rounded-full bg-red-600 font-bold text-white shadow ${
+            aria-hidden="true"
+            className={`absolute flex items-center justify-center rounded-full bg-red-600 font-bold text-white shadow-xs ${
               fluid
-                ? '-top-1 -right-1 h-4 w-4 text-[10px]'
-                : '-top-1.5 -right-1.5 h-5 w-5 text-[11px]'
+                ? '-top-1 -right-1 size-4 text-[10px]'
+                : '-top-1.5 -right-1.5 size-5 text-[11px]'
             }`}
           >
             ?
@@ -522,7 +523,7 @@ export function MahjongTile({
         )}
       </span>
       {showCaption && (
-        <span className="mt-0.5 text-[10px] leading-tight font-medium text-slate-600">
+        <span className="mt-0.5 text-[10px] leading-tight font-medium text-stone-600">
           {labelText}
         </span>
       )}
@@ -536,7 +537,7 @@ export function MahjongTile({
         onClick={onClick}
         disabled={disabled}
         aria-label={ariaLabel ?? labelText}
-        className={`inline-flex items-center justify-center rounded-lg transition active:scale-95 ${
+        className={`inline-flex items-center justify-center rounded-lg transition-transform duration-150 active:scale-95 ${
           fluid ? 'w-full p-0' : 'p-0.5'
         } ${
           disabled

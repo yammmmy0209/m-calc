@@ -9,15 +9,19 @@ import { scrollToPageTop } from '../adapters/viewportAdapter.js';
 import {
   appendTileToHand,
   countBaseTileUsage,
+  countTotalPhysicalTileUsage,
   createEditableHandFromLayout,
   createEditableTile,
   createEmptyEditableHand,
   createInitialDraftRoundContext,
   deriveCurrentWarnings,
   getMissingRoundContextLabels,
+  hasSanmaViolations,
   removeLastTileFromHand,
   removeTileFromHand,
+  sanitizeStateForPlayerCount,
   sortHandForResultDisplay,
+  toggleSpecialContextFlag,
   toHandInput,
   toRoundContext,
 } from '../types/handEditor.js';
@@ -229,5 +233,93 @@ describe('Web MockTileDetector + HandLayout + mahjong-core E2E フロー', () =>
         value: prevDocument,
       });
     }
+  });
+
+  it('三麻⇔四麻モード切替時の kitaCount リセット・禁止ドラ表示牌除外と特殊役の排他切替が正しく動作する', () => {
+    const sanmaTiles = [
+      '1p', '2p', '3p', '4p', '5p', '6p', '1s', '2s', '3s', '5s', '6s', '1m', '1m',
+    ] as const;
+    const handWithKita = {
+      ...createEmptyEditableHand(),
+      closedTiles: sanmaTiles.map((t) => createEditableTile(t)),
+      winTile: createEditableTile('7s'),
+      doraIndicators: ['3m' as const, '9p' as const],
+      kitaCount: 2,
+    };
+    const draftNorth = {
+      ...createInitialDraftRoundContext(),
+      isDealer: false,
+      winType: 'tsumo' as const,
+      riichi: 'riichi' as const,
+      roundWind: 'east' as const,
+      seatWind: 'north' as const,
+    };
+
+    // 三麻→四麻切替時: kitaCount が 0 にリセットされ四麻として正常に点数計算できること
+    const to4p = sanitizeStateForPlayerCount(handWithKita, draftNorth, 4);
+    expect(to4p.hand.kitaCount).toBe(0);
+    const outcome4p = calculateScore(
+      toHandInput(to4p.hand, 4)!,
+      toRoundContext({ ...to4p.draft, seatWind: 'south' })!,
+      DEFAULT_RULE_CONFIG,
+    );
+    expect(outcome4p.ok).toBe(true);
+
+    // 四麻→三麻切替時: 自風の北が未選択へ戻り、禁止ドラ表示牌 3m が除去されること
+    const to3p = sanitizeStateForPlayerCount(handWithKita, draftNorth, 3);
+    expect(to3p.draft.seatWind).toBeNull();
+    expect(to3p.hand.doraIndicators).toEqual(['9p']);
+
+    // 物理 4 枚カウントに北抜きとドラ表示牌が含まれること
+    const usage = countTotalPhysicalTileUsage(to3p.hand, 3);
+    expect(usage.get('4z')).toBe(2);
+    expect(usage.get('9p')).toBe(1);
+
+    // 三麻違反検出（2m〜8m とチー副露）
+    expect(hasSanmaViolations(to3p.hand)).toEqual({
+      hasForbiddenTiles: false,
+      hasChiMeld: false,
+    });
+    expect(
+      hasSanmaViolations({
+        ...to3p.hand,
+        closedTiles: [createEditableTile('2m'), ...to3p.hand.closedTiles.slice(1)],
+        melds: [
+          {
+            id: 'c1',
+            type: 'chi',
+            tiles: [
+              createEditableTile('1p'),
+              createEditableTile('2p'),
+              createEditableTile('3p'),
+            ],
+            ambiguous: false,
+          },
+        ],
+      }),
+    ).toEqual({
+      hasForbiddenTiles: true,
+      hasChiMeld: true,
+    });
+
+    // 特殊役の排他切替（嶺上開花⇔海底摸月、一発⇔嶺上開花、槍槓⇔河底撈魚）
+    let d = toggleSpecialContextFlag(draftNorth, 'ippatsu', true);
+    expect(d.ippatsu).toBe(true);
+    d = toggleSpecialContextFlag(d, 'rinshan', true);
+    expect(d.rinshan).toBe(true);
+    expect(d.ippatsu).toBe(false);
+    d = toggleSpecialContextFlag(d, 'haitei', true);
+    expect(d.haitei).toBe(true);
+    expect(d.rinshan).toBe(false);
+
+    let dRon = toggleSpecialContextFlag(
+      { ...draftNorth, winType: 'ron' },
+      'chankan',
+      true,
+    );
+    expect(dRon.chankan).toBe(true);
+    dRon = toggleSpecialContextFlag(dRon, 'houtei', true);
+    expect(dRon.houtei).toBe(true);
+    expect(dRon.chankan).toBe(false);
   });
 });

@@ -8,6 +8,9 @@ import {
   type TileCode,
 } from '@mahjong/mahjong-core';
 import type { TileCandidate } from '@mahjong/vision-core';
+import { useEffect, useId, useRef } from 'react';
+import { attachModalAccessibility } from '../adapters/dialogAdapter.js';
+import { cn } from '../utils/cn.js';
 import { MahjongTile } from './MahjongTile.js';
 
 export interface PreviewTileItem {
@@ -88,6 +91,16 @@ export function TilePickerSheet({
   onSelect,
   onClose,
 }: TilePickerSheetProps) {
+  const sheetRef = useRef<HTMLDivElement | null>(null);
+  const titleId = useId();
+
+  useEffect(() => {
+    if (!open || sheetRef.current === null) {
+      return;
+    }
+    return attachModalAccessibility(sheetRef.current, onClose);
+  }, [open, onClose]);
+
   if (!open) {
     return null;
   }
@@ -98,10 +111,10 @@ export function TilePickerSheet({
       : tiles.filter((t) => t !== '0m' && t !== '0p' && t !== '0s');
 
   const sections: SuitSection[] = [
-    { label: '萬子（マンズ）', tiles: filterTiles(MAN_TILES) },
-    { label: '筒子（ピンズ）', tiles: filterTiles(PIN_TILES) },
-    { label: '索子（ソーズ）', tiles: filterTiles(SOU_TILES) },
-    { label: '字牌（風・三元）', tiles: HONOR_TILES },
+    { label: '萬子', tiles: filterTiles(MAN_TILES) },
+    { label: '筒子', tiles: filterTiles(PIN_TILES) },
+    { label: '索子', tiles: filterTiles(SOU_TILES) },
+    { label: '字牌', tiles: HONOR_TILES },
   ];
 
   const validCandidates = (candidates ?? []).filter(
@@ -117,65 +130,93 @@ export function TilePickerSheet({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end justify-center bg-slate-900/50 backdrop-blur-[1px]"
-      role="dialog"
-      aria-modal="true"
-      aria-label={title}
+      className="fixed inset-0 z-50 flex items-end justify-center bg-black/45"
+      onClick={(event) => {
+        if (event.target === event.currentTarget) {
+          onClose();
+        }
+      }}
     >
-      <div className="flex max-h-[88vh] w-full max-w-md flex-col overflow-hidden rounded-t-3xl bg-white shadow-2xl">
+      <div
+        ref={sheetRef}
+        tabIndex={-1}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
+        className="flex max-h-[90dvh] w-full max-w-md flex-col overflow-hidden rounded-t-2xl bg-white shadow-xl outline-none"
+      >
         {/* 固定ヘッダー＋連続入力プレビュー */}
-        <div className="shrink-0 border-b border-slate-100 px-4 pt-4 pb-3">
-          <div className="flex items-start justify-between gap-2">
+        <div className="shrink-0 border-b border-stone-200 px-4 pt-3 pb-3">
+          <div className="mx-auto mb-2.5 h-1 w-9 rounded-full bg-stone-300" aria-hidden="true" />
+          <div className="flex items-start justify-between gap-3">
             <div className="min-w-0">
-              <div className="flex flex-wrap items-center gap-2">
-                <h3 className="text-base font-bold text-slate-900">{title}</h3>
+              <div className="flex items-center gap-2">
+                <h3
+                  id={titleId}
+                  className="text-base font-semibold text-stone-900 text-balance"
+                >
+                  {title}
+                </h3>
                 {continuousMode && (
                   <span
                     data-testid="continuous-count-badge"
-                    className={`rounded-full px-2.5 py-0.5 text-xs font-extrabold ${
+                    className={cn(
+                      'rounded-md px-2 py-0.5 text-xs font-semibold tabular-nums',
                       isTargetReached
-                        ? 'bg-emerald-100 text-emerald-800'
-                        : 'bg-amber-100 text-amber-900'
-                    }`}
+                        ? 'bg-emerald-100 text-emerald-900'
+                        : 'bg-stone-100 text-stone-700',
+                    )}
                   >
                     {currentCount} / {targetCount} 枚
                   </span>
                 )}
               </div>
               {subtitle !== undefined && (
-                <p className="mt-0.5 text-xs text-slate-600">{subtitle}</p>
+                <p className="mt-0.5 text-xs text-stone-500 text-pretty">
+                  {subtitle}
+                </p>
               )}
             </div>
             <button
               type="button"
               onClick={onClose}
-              className={`min-h-10 shrink-0 rounded-full px-4 text-sm font-bold transition active:scale-95 ${
-                continuousMode && isTargetReached
-                  ? 'bg-emerald-700 text-white shadow'
-                  : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
-              }`}
+              aria-label={continuousMode ? '入力を完了して閉じる' : '牌ピッカーを閉じる'}
+              className="inline-flex size-9 shrink-0 items-center justify-center rounded-lg text-stone-500 transition-colors duration-150 hover:bg-stone-100 hover:text-stone-900"
             >
-              {continuousMode ? '完了' : '閉じる'}
+              <svg
+                width="18"
+                height="18"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <path d="M18 6 6 18" />
+                <path d="m6 6 12 12" />
+              </svg>
             </button>
           </div>
 
           {/* 連続入力モード時のリアルタイム横1列手牌プレビュー */}
           {continuousMode && (
-            <div className="mt-2.5 space-y-2">
+            <div className="mt-2.5">
               <div
                 data-testid="continuous-preview-row"
-                className="flex min-h-14 flex-nowrap items-end gap-0.5 overflow-x-auto rounded-2xl border border-slate-200 bg-slate-50 px-2 pt-2 pb-4"
+                className="flex min-h-14 flex-nowrap items-end gap-0.5 overflow-x-auto rounded-lg border border-stone-200 bg-stone-50 px-2 pt-2 pb-4"
               >
                 {currentCount === 0 ? (
-                  <p className="w-full py-2 text-center text-xs font-medium text-slate-500">
-                    下の牌をタップして連続で追加できます
+                  <p className="w-full py-2 text-center text-xs text-stone-500">
+                    下の牌をタップして追加してください
                   </p>
                 ) : (
                   <>
                     {previewClosedTiles.map((item, idx) => (
                       <div
                         key={item.id}
-                        className="flex-1 min-w-[18px] max-w-[30px]"
+                        className="min-w-[18px] max-w-[30px] flex-1"
                       >
                         <MahjongTile
                           tile={item.tile}
@@ -194,7 +235,7 @@ export function TilePickerSheet({
                       </div>
                     ))}
                     {previewWinTile !== null && (
-                      <div className="relative ml-1.5 flex-1 min-w-[18px] max-w-[30px]">
+                      <div className="relative ml-1.5 min-w-[18px] max-w-[30px] flex-1">
                         <MahjongTile
                           tile={previewWinTile.tile}
                           fluid
@@ -206,7 +247,7 @@ export function TilePickerSheet({
                               : undefined
                           }
                         />
-                        <span className="pointer-events-none absolute -bottom-3.5 left-1/2 -translate-x-1/2 whitespace-nowrap rounded bg-amber-500 px-1 text-[8px] leading-tight font-extrabold text-white">
+                        <span className="pointer-events-none absolute -bottom-3.5 left-1/2 -translate-x-1/2 whitespace-nowrap rounded bg-amber-600 px-1 text-[8px] leading-tight font-semibold text-white">
                           あがり
                         </span>
                       </div>
@@ -214,55 +255,56 @@ export function TilePickerSheet({
                   </>
                 )}
               </div>
-
-              <div className="flex items-center justify-between gap-2">
-                <p
-                  className={`text-xs font-bold ${
-                    isTargetReached ? 'text-emerald-700' : 'text-slate-600'
-                  }`}
-                >
-                  {isTargetReached
-                    ? `${targetCount} 枚そろいました！「完了」を押してください`
-                    : currentCount === 0
-                      ? `あと ${remainingCount} 枚入力してください`
-                      : `あと ${remainingCount} 枚（上の牌をタップで削除）`}
-                </p>
-                {onUndoLast !== undefined && (
-                  <button
-                    type="button"
-                    onClick={onUndoLast}
-                    disabled={currentCount === 0}
-                    className="min-h-8 shrink-0 rounded-xl border border-slate-300 bg-white px-2.5 text-xs font-bold text-slate-700 active:scale-95 disabled:opacity-40"
-                  >
-                    ⌫ 1枚戻す
-                  </button>
+              <p
+                className={cn(
+                  'mt-1.5 text-xs font-medium tabular-nums',
+                  isTargetReached ? 'text-emerald-800' : 'text-stone-500',
                 )}
-              </div>
+              >
+                {isTargetReached
+                  ? `${targetCount} 枚そろいました。下の「完了」を押してください。`
+                  : currentCount === 0
+                    ? `あと ${remainingCount} 枚選べます`
+                    : `あと ${remainingCount} 枚（上の牌をタップすると取り消せます）`}
+              </p>
             </div>
           )}
         </div>
 
         {/* スクロール可能な牌パレット領域 */}
-        <div className="flex-1 overflow-y-auto px-4 pt-3 pb-6">
-          {/* 補助アクション（あがり牌切替 / 削除） */}
+        <div className="flex-1 overflow-y-auto px-4 py-3.5">
+          {/* 補助アクション（単発修正時：あがり牌切替 / 削除） */}
           {(onMakeWinTile !== undefined || onDelete !== undefined) && (
-            <div className="mb-3 flex flex-wrap gap-2">
+            <div className="mb-3.5 flex gap-2">
               {onMakeWinTile !== undefined && (
                 <button
                   type="button"
                   onClick={onMakeWinTile}
-                  className="flex-1 min-h-11 rounded-xl border border-amber-300 bg-amber-50 px-3 text-sm font-bold text-amber-900 active:scale-[0.98]"
+                  className="inline-flex min-h-10 flex-1 items-center justify-center gap-1.5 rounded-lg border border-amber-300 bg-amber-50 px-3 text-xs font-semibold text-amber-950 transition-colors duration-150 hover:bg-amber-100"
                 >
-                  ★ この牌をあがり牌にする
+                  <svg
+                    width="14"
+                    height="14"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    aria-hidden="true"
+                  >
+                    <path d="M20 6 9 17l-5-5" />
+                  </svg>
+                  この牌をあがり牌にする
                 </button>
               )}
               {onDelete !== undefined && (
                 <button
                   type="button"
                   onClick={onDelete}
-                  className="min-h-11 rounded-xl border border-red-200 bg-red-50 px-4 text-sm font-bold text-red-700 active:scale-[0.98]"
+                  className="inline-flex min-h-10 items-center justify-center gap-1 rounded-lg border border-red-200 bg-red-50 px-3.5 text-xs font-semibold text-red-700 transition-colors duration-150 hover:bg-red-100"
                 >
-                  × 削除
+                  削除
                 </button>
               )}
             </div>
@@ -270,25 +312,25 @@ export function TilePickerSheet({
 
           {/* 低信頼度牌の上位候補セクション */}
           {validCandidates.length > 0 && (
-            <div className="mb-4 rounded-2xl border border-red-200 bg-red-50/70 p-3">
-              <p className="mb-2 text-xs font-bold text-red-800">
-                AI の上位候補（タップで 1 秒修正）
+            <div className="mb-4 rounded-xl border border-red-200 bg-red-50/60 p-3">
+              <p className="mb-2 text-xs font-semibold text-red-900">
+                上位候補（タップで即修正）
               </p>
-              <div className="flex flex-wrap gap-3">
+              <div className="grid grid-cols-2 gap-2">
                 {validCandidates.map((cand) => (
                   <button
                     key={`${cand.label}-${cand.confidence}`}
                     type="button"
                     onClick={() => onSelect(cand.label)}
-                    className="flex min-h-16 items-center gap-2 rounded-xl border border-red-200 bg-white px-3 py-2 shadow-sm active:scale-95"
+                    className="flex min-h-14 items-center gap-2.5 rounded-lg border border-red-200 bg-white px-2.5 py-1.5 text-left transition-colors duration-150 hover:border-red-400"
                   >
-                    <MahjongTile tile={cand.label} size="sm" />
-                    <span className="text-left">
-                      <span className="block text-sm font-bold text-slate-900">
+                    <MahjongTile tile={cand.label} size="xs" />
+                    <span className="min-w-0">
+                      <span className="block truncate text-xs font-semibold text-stone-900">
                         {getTileName(cand.label)}
                       </span>
-                      <span className="block text-[11px] font-medium text-slate-500">
-                        確信度 {Math.round(cand.confidence * 100)}%
+                      <span className="block text-[11px] text-stone-500 tabular-nums">
+                        一致度 {Math.round(cand.confidence * 100)}%
                       </span>
                     </span>
                   </button>
@@ -298,16 +340,16 @@ export function TilePickerSheet({
           )}
 
           {playerCount === 3 && (
-            <p className="mb-3 rounded-xl bg-emerald-50 px-3 py-2 text-xs font-medium text-emerald-900">
-              三人打ちモード中：使わない 萬子の 2〜8 は選べないようにしています。
+            <p className="mb-3 rounded-lg border border-stone-200 bg-stone-50 px-3 py-2 text-xs text-stone-600 text-pretty">
+              三人打ちモードのため、萬子の 2〜8 は選択できません。
             </p>
           )}
 
           {/* 全牌一覧 */}
-          <div className="space-y-3">
+          <div className="space-y-3.5">
             {sections.map((section) => (
               <div key={section.label}>
-                <p className="mb-1.5 text-xs font-bold text-slate-500">
+                <p className="mb-1.5 text-xs font-medium text-stone-500">
                   {section.label}
                 </p>
                 <div className="grid grid-cols-5 gap-1.5">
@@ -317,14 +359,14 @@ export function TilePickerSheet({
                     const baseCount =
                       baseTileUsage?.get(normalizeTile(tile)) ?? 0;
                     const exactCount = exactTileUsage?.get(tile) ?? 0;
-                    const reachedFourLimit = continuousMode && baseCount >= 4;
+                    const reachedFourLimit = baseCount >= 4;
                     const isDisabled =
                       forbidden || reachedFourLimit || isTargetReached;
 
                     return (
                       <div
                         key={tile}
-                        className="relative flex items-center justify-center rounded-xl bg-slate-50 py-1"
+                        className="relative flex items-center justify-center rounded-lg bg-stone-50 py-1"
                       >
                         <MahjongTile
                           tile={tile}
@@ -336,9 +378,9 @@ export function TilePickerSheet({
                         {continuousMode && exactCount > 0 && (
                           <span
                             aria-hidden="true"
-                            className="pointer-events-none absolute top-0.5 right-0.5 rounded-full bg-emerald-700 px-1.5 py-0.5 text-[10px] leading-none font-extrabold text-white shadow-sm"
+                            className="pointer-events-none absolute top-0.5 right-0.5 rounded bg-emerald-800 px-1 py-0.5 text-[10px] leading-none font-semibold text-white tabular-nums"
                           >
-                            ×{exactCount}
+                            {exactCount}
                           </span>
                         )}
                       </div>
@@ -349,6 +391,52 @@ export function TilePickerSheet({
             ))}
           </div>
         </div>
+
+        {/* 親指が届く固定ボトムフッター（連続入力モード時） */}
+        {continuousMode && (
+          <div className="safe-bottom shrink-0 border-t border-stone-200 bg-white px-4 pt-2.5 pb-3">
+            <div className="flex gap-2">
+              {onUndoLast !== undefined && (
+                <button
+                  type="button"
+                  onClick={onUndoLast}
+                  disabled={currentCount === 0}
+                  className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-lg border border-stone-300 bg-white px-3.5 text-sm font-medium text-stone-700 transition-colors duration-150 hover:bg-stone-50 disabled:cursor-not-allowed disabled:opacity-40"
+                >
+                  <svg
+                    width="16"
+                    height="16"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    aria-hidden="true"
+                  >
+                    <path d="M9 14 4 9l5-5" />
+                    <path d="M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5a5.5 5.5 0 0 1-5.5 5.5H11" />
+                  </svg>
+                  1枚戻す
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={onClose}
+                className={cn(
+                  'min-h-11 flex-1 rounded-lg px-4 text-sm font-semibold tabular-nums transition-colors duration-150',
+                  isTargetReached
+                    ? 'bg-emerald-800 text-white hover:bg-emerald-900'
+                    : 'bg-stone-900 text-white hover:bg-stone-800',
+                )}
+              >
+                {isTargetReached
+                  ? `完了（${currentCount}/${targetCount}枚）`
+                  : `ここまでの ${currentCount} 枚で閉じる`}
+              </button>
+            </div>
+          </div>
+        )}
       </div>
     </div>
   );

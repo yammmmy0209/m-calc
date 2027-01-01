@@ -7,16 +7,19 @@ import {
   type TileCode,
   type Wind,
 } from '@mahjong/mahjong-core';
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { HelpTip } from '../components/HelpTip.js';
 import { MahjongTile } from '../components/MahjongTile.js';
 import { TilePickerSheet } from '../components/TilePickerSheet.js';
 import {
   collectEditableTileCodes,
+  countTotalPhysicalTileUsage,
   getMissingRoundContextLabels,
+  toggleSpecialContextFlag,
   type DraftRoundContext,
   type EditableHandState,
 } from '../types/handEditor.js';
+import { cn } from '../utils/cn.js';
 
 export interface RoundContextStepProps {
   readonly hand: EditableHandState;
@@ -49,10 +52,21 @@ export function RoundContextStep({
 }: RoundContextStepProps) {
   const [doraPickerKind, setDoraPickerKind] = useState<'omote' | 'ura' | null>(null);
   const [optionsOpen, setOptionsOpen] = useState(false);
+  const optionsPanelId = useId();
+  const missingHintId = useId();
 
   const hasOpenMeld = hand.melds.some((m) => m.type !== 'ankan');
+  const hasKanMeld = hand.melds.some(
+    (m) => m.type === 'minkan' || m.type === 'kakan' || m.type === 'ankan',
+  );
   const isRiichiSelected =
     draft.riichi === 'riichi' || draft.riichi === 'double_riichi';
+  const canSelectRinshan =
+    hasKanMeld || (rule.playerCount === 3 && hand.kitaCount > 0);
+  const canSelectBlessing =
+    hand.melds.length === 0 &&
+    !isRiichiSelected &&
+    !(rule.playerCount === 3 && hand.kitaCount > 0);
 
   const missingLabels = getMissingRoundContextLabels(draft);
   const canCalculate = missingLabels.length === 0;
@@ -68,13 +82,42 @@ export function RoundContextStep({
     baseCounts.set('4z', (baseCounts.get('4z') ?? 0) + hand.kitaCount);
   }
 
+  // 表裏ドラ表示牌・北抜きを含む物理牌 4 枚上限マップ（ドラ表示牌ピッカー・北抜き上限用）
+  const totalPhysicalUsage = countTotalPhysicalTileUsage(
+    hand,
+    rule.playerCount,
+  );
+  const totalNorthUsed = totalPhysicalUsage.get('4z') ?? 0;
+
   const handleSelectDealer = (isDealer: boolean) => {
     onChangeDraft({
       ...draft,
       isDealer,
       // 親を選んだ場合は自風を自動で「東」にセット（SPEC §3.1 準拠）
       seatWind: isDealer ? 'east' : draft.seatWind === 'east' ? null : draft.seatWind,
+      tenhou: isDealer ? draft.tenhou : false,
+      chiihou: isDealer ? false : draft.chiihou,
     });
+  };
+
+  const handleSelectWinType = (winType: 'tsumo' | 'ron') => {
+    if (winType === 'ron') {
+      onChangeDraft({
+        ...draft,
+        winType: 'ron',
+        rinshan: false,
+        haitei: false,
+        tenhou: false,
+        chiihou: false,
+      });
+    } else {
+      onChangeDraft({
+        ...draft,
+        winType: 'tsumo',
+        chankan: false,
+        houtei: false,
+      });
+    }
   };
 
   const handleSelectRiichi = (riichi: RiichiState) => {
@@ -82,6 +125,8 @@ export function RoundContextStep({
       ...draft,
       riichi,
       ippatsu: riichi === 'none' ? false : draft.ippatsu,
+      tenhou: riichi !== 'none' ? false : draft.tenhou,
+      chiihou: riichi !== 'none' ? false : draft.chiihou,
     });
     if (riichi === 'none' && hand.uraDoraIndicators.length > 0) {
       onChangeHand({ ...hand, uraDoraIndicators: [] });
@@ -89,6 +134,9 @@ export function RoundContextStep({
   };
 
   const handleAddDoraIndicator = (tile: TileCode) => {
+    if ((totalPhysicalUsage.get(normalizeTile(tile)) ?? 0) >= 4) {
+      return;
+    }
     if (doraPickerKind === 'omote') {
       if (hand.doraIndicators.length < 5) {
         onChangeHand({
@@ -134,228 +182,235 @@ export function RoundContextStep({
     return true;
   });
 
+  const windDone = draft.roundWind !== null && draft.seatWind !== null;
+
   return (
     <div className="space-y-4">
       <div>
-        <span className="text-xs font-bold text-emerald-700">STEP 3 / 4</span>
-        <h2 className="text-lg font-extrabold text-slate-900">
-          あがり方・場況・ドラの入力
+        <h2 className="text-base font-bold text-stone-900 text-balance">
+          あがり方・場況の入力
         </h2>
-        <p className="mt-0.5 text-xs text-slate-600">
-          下の必須項目を順番にタップしてください。すべて選ぶと点数が計算できます。
+        <p className="mt-0.5 text-xs text-stone-500 text-pretty">
+          必須項目をすべて選ぶと点数を計算できます。
         </p>
       </div>
 
-      {/* 1. あなたは？ */}
-      <section className="rounded-3xl border border-slate-200 bg-white p-4 shadow-sm">
-        <div className="mb-2.5 flex items-center">
-          <span className="mr-1.5 rounded bg-emerald-100 px-1.5 py-0.5 text-[10px] font-bold text-emerald-800">
-            必須 1
-          </span>
-          <h3 className="text-sm font-bold text-slate-900">あなたは？</h3>
-          <HelpTip
-            title="親（東家）と子"
-            description="東家（親）はあがったときの点数が子の 1.5 倍になります。親を選ぶと自分の風も自動で「東」になります。"
-          />
-        </div>
-        <div className="grid grid-cols-2 gap-2.5">
-          <SelectButton
-            selected={draft.isDealer === true}
-            onClick={() => handleSelectDealer(true)}
-            title="親（東家）"
-            subtitle="点数が 1.5 倍"
-          />
-          <SelectButton
-            selected={draft.isDealer === false}
-            onClick={() => handleSelectDealer(false)}
-            title="子"
-            subtitle="南・西・北家"
-          />
-        </div>
-      </section>
-
-      {/* 2. あがり方は？ */}
-      <section className="rounded-3xl border border-slate-200 bg-white p-4 shadow-sm">
-        <div className="mb-2.5 flex items-center">
-          <span className="mr-1.5 rounded bg-emerald-100 px-1.5 py-0.5 text-[10px] font-bold text-emerald-800">
-            必須 2
-          </span>
-          <h3 className="text-sm font-bold text-slate-900">あがり方は？</h3>
-          <HelpTip
-            title="ツモとロン"
-            description="ツモは自分で山から引いてあがること（全員から少しずつもらう）。ロンは相手が捨てた牌であがること（その人 1 人からもらう）です。"
-          />
-        </div>
-        <div className="grid grid-cols-2 gap-2.5">
-          <SelectButton
-            selected={draft.winType === 'tsumo'}
-            onClick={() => onChangeDraft({ ...draft, winType: 'tsumo' })}
-            title="ツモ"
-            subtitle="自分で引いた"
-          />
-          <SelectButton
-            selected={draft.winType === 'ron'}
-            onClick={() => onChangeDraft({ ...draft, winType: 'ron' })}
-            title="ロン"
-            subtitle="相手から出た"
-          />
-        </div>
-      </section>
-
-      {/* 3. リーチしましたか？ */}
-      <section className="rounded-3xl border border-slate-200 bg-white p-4 shadow-sm">
-        <div className="mb-2.5 flex items-center">
-          <span className="mr-1.5 rounded bg-emerald-100 px-1.5 py-0.5 text-[10px] font-bold text-emerald-800">
-            必須 3
-          </span>
-          <h3 className="text-sm font-bold text-slate-900">リーチしましたか？</h3>
-          <HelpTip
-            title="リーチ・一発"
-            description="鳴いていない（門前）ときに 1,000 点棒を出して宣言する役です。宣言後 1 巡以内にあがると「一発」がつきます。"
-          />
-        </div>
-        {hasOpenMeld && (
-          <p className="mb-2 rounded-xl bg-slate-100 px-3 py-1.5 text-xs text-slate-600">
-            鳴きがあるためリーチはできません。「していない」を選んでください。
-          </p>
-        )}
-        <div className="grid grid-cols-3 gap-2">
-          <SelectButton
-            selected={draft.riichi === 'none'}
-            onClick={() => handleSelectRiichi('none')}
-            title="していない"
-          />
-          <SelectButton
-            selected={draft.riichi === 'riichi'}
-            disabled={hasOpenMeld}
-            onClick={() => handleSelectRiichi('riichi')}
-            title="リーチ"
-          />
-          <SelectButton
-            selected={draft.riichi === 'double_riichi'}
-            disabled={hasOpenMeld}
-            onClick={() => handleSelectRiichi('double_riichi')}
-            title="Wリーチ"
-          />
-        </div>
-
-        {/* リーチ選択時のみ一発トグルを表示 */}
-        {isRiichiSelected && (
-          <label className="mt-3 flex min-h-11 cursor-pointer items-center justify-between rounded-2xl border border-emerald-200 bg-emerald-50/70 px-3.5 py-2">
-            <div>
-              <span className="text-sm font-bold text-emerald-950">一発（イッパツ）</span>
-              <span className="block text-[11px] text-emerald-800">
-                リーチ後 1 巡以内に鳴きが入らずあがった（+1 翻）
-              </span>
+      {/* 必須 4 項目を 1 つの整然としたフォーム面に集約 */}
+      <section
+        aria-label="必須の場況入力"
+        className="divide-y divide-stone-200 overflow-hidden rounded-xl border border-stone-200 bg-white shadow-xs"
+      >
+        {/* 1. あなたは？ */}
+        <div className="p-3.5">
+          <div className="mb-2 flex items-center justify-between gap-2">
+            <div className="flex items-center">
+              <h3 className="text-sm font-semibold text-stone-900">あなたは？</h3>
+              <HelpTip
+                title="親（東家）と子"
+                description="東家（親）はあがったときの点数が子の 1.5 倍になります。親を選ぶと自分の風も自動で「東」になります。"
+              />
             </div>
-            <input
-              type="checkbox"
-              checked={draft.ippatsu}
-              onChange={(e) =>
-                onChangeDraft({ ...draft, ippatsu: e.target.checked })
-              }
-              className="h-5 w-5 accent-emerald-700"
+            <FieldStatus done={draft.isDealer !== null} />
+          </div>
+          <div className="grid grid-cols-2 gap-2">
+            <SelectButton
+              selected={draft.isDealer === true}
+              onClick={() => handleSelectDealer(true)}
+              title="親（東家）"
+              subtitle="点数 1.5 倍"
             />
-          </label>
-        )}
-      </section>
-
-      {/* 4. 今の場と自分の風 */}
-      <section className="rounded-3xl border border-slate-200 bg-white p-4 shadow-sm">
-        <div className="mb-3 flex items-center">
-          <span className="mr-1.5 rounded bg-emerald-100 px-1.5 py-0.5 text-[10px] font-bold text-emerald-800">
-            必須 4
-          </span>
-          <h3 className="text-sm font-bold text-slate-900">今の場と自分の風</h3>
-          <HelpTip
-            title="場風（バカゼ）と自風（ジカゼ）"
-            description="東場（東1〜4局）なら場風は「東」、南場なら「南」です。自分の風（座っている方角）の牌を 3 枚集めると役になります。"
-          />
+            <SelectButton
+              selected={draft.isDealer === false}
+              onClick={() => handleSelectDealer(false)}
+              title="子"
+              subtitle="南・西・北家"
+            />
+          </div>
         </div>
 
-        <div className="space-y-3">
-          <div>
-            <p className="mb-1.5 text-xs font-bold text-slate-600">
-              場風（いま東場？南場？）
-            </p>
-            <div className="grid grid-cols-4 gap-2">
-              {WINDS.map((w) => (
-                <button
-                  key={`round-${w.value}`}
-                  type="button"
-                  onClick={() => onChangeDraft({ ...draft, roundWind: w.value })}
-                  className={`min-h-11 rounded-xl border text-base font-extrabold transition ${
-                    draft.roundWind === w.value
-                      ? 'border-emerald-700 bg-emerald-700 text-white shadow'
-                      : 'border-slate-200 bg-slate-50 text-slate-800 hover:border-emerald-400'
-                  }`}
-                >
-                  {w.label}場
-                </button>
-              ))}
+        {/* 2. あがり方は？ */}
+        <div className="p-3.5">
+          <div className="mb-2 flex items-center justify-between gap-2">
+            <div className="flex items-center">
+              <h3 className="text-sm font-semibold text-stone-900">あがり方は？</h3>
+              <HelpTip
+                title="ツモとロン"
+                description="ツモは自分で山から引いてあがること（全員から少しずつもらう）。ロンは相手が捨てた牌であがること（その人 1 人からもらう）です。"
+              />
             </div>
+            <FieldStatus done={draft.winType !== null} />
+          </div>
+          <div className="grid grid-cols-2 gap-2">
+            <SelectButton
+              selected={draft.winType === 'tsumo'}
+              onClick={() => handleSelectWinType('tsumo')}
+              title="ツモ"
+              subtitle="自分で引いた"
+            />
+            <SelectButton
+              selected={draft.winType === 'ron'}
+              onClick={() => handleSelectWinType('ron')}
+              title="ロン"
+              subtitle="相手から出た"
+            />
+          </div>
+        </div>
+
+        {/* 3. リーチしましたか？ */}
+        <div className="p-3.5">
+          <div className="mb-2 flex items-center justify-between gap-2">
+            <div className="flex items-center">
+              <h3 className="text-sm font-semibold text-stone-900">リーチしましたか？</h3>
+              <HelpTip
+                title="リーチ・一発"
+                description="鳴いていない（門前）ときに 1,000 点棒を出して宣言する役です。宣言後 1 巡以内にあがると「一発」がつきます。"
+              />
+            </div>
+            <FieldStatus done={draft.riichi !== null} />
+          </div>
+          {hasOpenMeld && (
+            <p className="mb-2 text-xs text-stone-500">
+              鳴きがあるためリーチはできません。「していない」を選んでください。
+            </p>
+          )}
+          <div className="grid grid-cols-3 gap-2">
+            <SelectButton
+              selected={draft.riichi === 'none'}
+              onClick={() => handleSelectRiichi('none')}
+              title="していない"
+            />
+            <SelectButton
+              selected={draft.riichi === 'riichi'}
+              disabled={hasOpenMeld}
+              onClick={() => handleSelectRiichi('riichi')}
+              title="リーチ"
+            />
+            <SelectButton
+              selected={draft.riichi === 'double_riichi'}
+              disabled={hasOpenMeld}
+              onClick={() => handleSelectRiichi('double_riichi')}
+              title="Wリーチ"
+            />
           </div>
 
-          <div>
-            <p className="mb-1.5 text-xs font-bold text-slate-600">
-              自分の風（座り位置）
-              {draft.isDealer === true && (
-                <span className="ml-1 font-normal text-emerald-700">
-                  ※親のため自動で「東」です
+          {isRiichiSelected && (
+            <label className="mt-2.5 flex min-h-11 cursor-pointer items-center justify-between gap-3 rounded-lg border border-stone-200 bg-stone-50 px-3 py-2">
+              <div>
+                <span className="text-xs font-semibold text-stone-900">
+                  一発（イッパツ）
                 </span>
-              )}
-            </p>
-            <div className="grid grid-cols-4 gap-2">
-              {WINDS.map((w) => {
-                const allowed = availableSeatWinds.some((a) => a.value === w.value);
-                return (
-                  <button
-                    key={`seat-${w.value}`}
-                    type="button"
-                    disabled={!allowed}
-                    onClick={() => onChangeDraft({ ...draft, seatWind: w.value })}
-                    className={`min-h-11 rounded-xl border text-base font-extrabold transition ${
-                      draft.seatWind === w.value
-                        ? 'border-emerald-700 bg-emerald-700 text-white shadow'
-                        : allowed
-                          ? 'border-slate-200 bg-slate-50 text-slate-800 hover:border-emerald-400'
-                          : 'cursor-not-allowed border-slate-100 bg-slate-100 text-slate-300'
-                    }`}
-                  >
-                    {w.label}
-                  </button>
-                );
-              })}
+                <span className="block text-[11px] text-stone-500">
+                  リーチ後 1 巡以内に鳴きが入らずあがった（+1 翻）
+                </span>
+              </div>
+              <input
+                type="checkbox"
+                checked={draft.ippatsu}
+                onChange={(e) =>
+                  onChangeDraft(
+                    toggleSpecialContextFlag(draft, 'ippatsu', e.target.checked),
+                  )
+                }
+                className="size-4 accent-emerald-800"
+              />
+            </label>
+          )}
+        </div>
+
+        {/* 4. 今の場と自分の風 */}
+        <div className="p-3.5">
+          <div className="mb-2.5 flex items-center justify-between gap-2">
+            <div className="flex items-center">
+              <h3 className="text-sm font-semibold text-stone-900">今の場と自分の風</h3>
+              <HelpTip
+                title="場風（バカゼ）と自風（ジカゼ）"
+                description="東場（東1〜4局）なら場風は「東」、南場なら「南」です。自分の風（座っている方角）の牌を 3 枚集めると役になります。"
+              />
+            </div>
+            <FieldStatus done={windDone} />
+          </div>
+
+          <div className="space-y-2.5">
+            <div>
+              <p className="mb-1.5 text-xs font-medium text-stone-500">
+                場風（いま東場？南場？）
+              </p>
+              <div className="grid grid-cols-4 gap-1.5">
+                {WINDS.map((w) => {
+                  const selected = draft.roundWind === w.value;
+                  return (
+                    <button
+                      key={`round-${w.value}`}
+                      type="button"
+                      aria-pressed={selected}
+                      onClick={() => onChangeDraft({ ...draft, roundWind: w.value })}
+                      className={cn(
+                        'min-h-10 rounded-lg border text-sm font-semibold transition-colors duration-150',
+                        selected
+                          ? 'border-emerald-800 bg-emerald-800 text-white'
+                          : 'border-stone-200 bg-stone-50 text-stone-800 hover:border-stone-300',
+                      )}
+                    >
+                      {w.label}場
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div>
+              <p className="mb-1.5 text-xs font-medium text-stone-500">
+                自分の風（座り位置）
+                {draft.isDealer === true && (
+                  <span className="ml-1.5 text-emerald-800">
+                    ※親のため自動で東
+                  </span>
+                )}
+              </p>
+              <div className="grid grid-cols-4 gap-1.5">
+                {WINDS.map((w) => {
+                  const allowed = availableSeatWinds.some((a) => a.value === w.value);
+                  const selected = draft.seatWind === w.value;
+                  return (
+                    <button
+                      key={`seat-${w.value}`}
+                      type="button"
+                      aria-pressed={selected}
+                      disabled={!allowed}
+                      onClick={() => onChangeDraft({ ...draft, seatWind: w.value })}
+                      className={cn(
+                        'min-h-10 rounded-lg border text-sm font-semibold transition-colors duration-150',
+                        selected
+                          ? 'border-emerald-800 bg-emerald-800 text-white'
+                          : allowed
+                            ? 'border-stone-200 bg-stone-50 text-stone-800 hover:border-stone-300'
+                            : 'cursor-not-allowed border-stone-100 bg-stone-50 text-stone-300',
+                      )}
+                    >
+                      {w.label}
+                    </button>
+                  );
+                })}
+              </div>
             </div>
           </div>
         </div>
       </section>
 
       {/* ドラ表示牌ピッカー（丸投げ自動カウント） */}
-      <section className="rounded-3xl border border-emerald-200 bg-white p-4 shadow-sm">
-        <div className="mb-2 flex items-center justify-between gap-2">
-          <div className="flex items-center">
-            <h3 className="text-sm font-bold text-slate-900">
-              ドラ表示牌（めくられている牌）
-            </h3>
-            <HelpTip
-              title="ドラ表示牌とは？"
-              description="卓の王牌でめくられている牌をそのまま選んでください。「次の牌がドラ」という計算はアプリが自動で行います。"
-            />
-          </div>
-          <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-bold text-emerald-800">
-            自動計算
-          </span>
+      <section className="rounded-xl border border-stone-200 bg-white p-3.5 shadow-xs">
+        <div className="mb-1 flex items-center">
+          <h3 className="text-sm font-semibold text-stone-900">
+            ドラ表示牌（めくられている牌）
+          </h3>
+          <HelpTip
+            title="ドラ表示牌とは？"
+            description="卓の王牌でめくられている牌をそのまま選んでください。「次の牌がドラ」という計算はアプリが自動で行います。"
+          />
         </div>
-
-        <p className="mb-3 text-xs leading-relaxed text-slate-600">
-          卓上に見えている<strong>ドラ表示牌</strong>をそのまま選ぶと、実際のドラと手牌の枚数を自動で数えます
-          {rule.playerCount === 3 && (
-            <span className="font-bold text-emerald-800">
-              （三麻ルール：一萬表示 → 九萬がドラに自動対応）
-            </span>
-          )}
-          。
+        <p className="mb-3 text-xs leading-relaxed text-stone-500 text-pretty">
+          卓上でめくられている表示牌をそのまま選ぶと、実際のドラと所持枚数を自動計算します
+          {rule.playerCount === 3 && '（三麻：一萬表示 → 九萬がドラ）'}。
         </p>
 
         {/* 表ドラ表示牌リスト */}
@@ -364,42 +419,14 @@ export function RoundContextStep({
             const actualDora = getDoraTileFromIndicator(indicator, rule.playerCount);
             const hitCount = baseCounts.get(actualDora) ?? 0;
             return (
-              <div
+              <DoraIndicatorRow
                 key={`omote-${idx}-${indicator}`}
-                className="flex items-center justify-between gap-2 rounded-2xl border border-emerald-200 bg-emerald-50/60 px-3 py-2"
-              >
-                <div className="flex items-center gap-2">
-                  <div className="text-center">
-                    <span className="mb-0.5 block text-[10px] font-bold text-slate-500">
-                      表示牌
-                    </span>
-                    <MahjongTile tile={indicator} size="xs" />
-                  </div>
-                  <span className="text-sm font-extrabold text-emerald-700">→</span>
-                  <div className="text-center">
-                    <span className="mb-0.5 block text-[10px] font-bold text-emerald-800">
-                      実際のドラ
-                    </span>
-                    <MahjongTile tile={actualDora} size="xs" />
-                  </div>
-                  <div className="ml-1 text-xs">
-                    <p className="font-bold text-slate-900">
-                      実ドラ：{getTileName(actualDora)}
-                    </p>
-                    <p className="font-semibold text-emerald-800">
-                      手牌に {hitCount} 枚
-                    </p>
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => handleRemoveDoraIndicator('omote', idx)}
-                  aria-label="このドラ表示牌を削除"
-                  className="min-h-9 min-w-9 rounded-full bg-white text-xs font-bold text-slate-500 shadow-sm"
-                >
-                  ×
-                </button>
-              </div>
+                label="表ドラ"
+                indicator={indicator}
+                actualDora={actualDora}
+                hitCount={hitCount}
+                onRemove={() => handleRemoveDoraIndicator('omote', idx)}
+              />
             );
           })}
 
@@ -407,18 +434,18 @@ export function RoundContextStep({
             <button
               type="button"
               onClick={() => setDoraPickerKind('omote')}
-              className="w-full min-h-11 rounded-2xl border-2 border-dashed border-emerald-300 bg-emerald-50/40 text-sm font-bold text-emerald-900 transition hover:bg-emerald-50 active:scale-[0.98]"
+              className="min-h-10 w-full rounded-lg border border-dashed border-stone-300 bg-stone-50 text-xs font-semibold text-stone-800 tabular-nums transition-colors duration-150 hover:border-emerald-800 hover:bg-emerald-50/40"
             >
-              ＋ 表ドラ表示牌を選ぶ（{hand.doraIndicators.length} / 5）
+              ＋ 表ドラ表示牌を選ぶ（{hand.doraIndicators.length}/5）
             </button>
           )}
         </div>
 
         {/* 裏ドラ表示牌（リーチ時のみ展開） */}
         {isRiichiSelected && (
-          <div className="mt-4 border-t border-slate-200 pt-3.5">
-            <p className="mb-2 text-xs font-bold text-slate-800">
-              裏ドラ表示牌（リーチであがったとき）
+          <div className="mt-3.5 border-t border-stone-200 pt-3.5">
+            <p className="mb-2 text-xs font-semibold text-stone-700">
+              裏ドラ表示牌（リーチ時）
             </p>
             <div className="space-y-2">
               {hand.uraDoraIndicators.map((indicator, idx) => {
@@ -428,41 +455,23 @@ export function RoundContextStep({
                 );
                 const hitCount = baseCounts.get(actualDora) ?? 0;
                 return (
-                  <div
+                  <DoraIndicatorRow
                     key={`ura-${idx}-${indicator}`}
-                    className="flex items-center justify-between gap-2 rounded-2xl border border-indigo-200 bg-indigo-50/60 px-3 py-2"
-                  >
-                    <div className="flex items-center gap-2">
-                      <MahjongTile tile={indicator} size="xs" />
-                      <span className="text-sm font-extrabold text-indigo-700">→</span>
-                      <MahjongTile tile={actualDora} size="xs" />
-                      <div className="ml-1 text-xs">
-                        <p className="font-bold text-slate-900">
-                          裏ドラ：{getTileName(actualDora)}
-                        </p>
-                        <p className="font-semibold text-indigo-800">
-                          手牌に {hitCount} 枚
-                        </p>
-                      </div>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => handleRemoveDoraIndicator('ura', idx)}
-                      aria-label="この裏ドラ表示牌を削除"
-                      className="min-h-9 min-w-9 rounded-full bg-white text-xs font-bold text-slate-500 shadow-sm"
-                    >
-                      ×
-                    </button>
-                  </div>
+                    label="裏ドラ"
+                    indicator={indicator}
+                    actualDora={actualDora}
+                    hitCount={hitCount}
+                    onRemove={() => handleRemoveDoraIndicator('ura', idx)}
+                  />
                 );
               })}
               {hand.uraDoraIndicators.length < 5 && (
                 <button
                   type="button"
                   onClick={() => setDoraPickerKind('ura')}
-                  className="w-full min-h-11 rounded-2xl border-2 border-dashed border-indigo-300 bg-indigo-50/40 text-sm font-bold text-indigo-900"
+                  className="min-h-10 w-full rounded-lg border border-dashed border-stone-300 bg-stone-50 text-xs font-semibold text-stone-800 tabular-nums transition-colors duration-150 hover:border-emerald-800 hover:bg-emerald-50/40"
                 >
-                  ＋ 裏ドラ表示牌を選ぶ（{hand.uraDoraIndicators.length} / 5）
+                  ＋ 裏ドラ表示牌を選ぶ（{hand.uraDoraIndicators.length}/5）
                 </button>
               )}
             </div>
@@ -471,10 +480,10 @@ export function RoundContextStep({
 
         {/* 三麻モード専用：抜きドラ（北）カウンター */}
         {rule.playerCount === 3 && (
-          <div className="mt-4 flex items-center justify-between rounded-2xl border border-amber-200 bg-amber-50/80 px-3.5 py-3">
+          <div className="mt-3.5 flex items-center justify-between gap-2 border-t border-stone-200 pt-3.5">
             <div>
               <div className="flex items-center">
-                <span className="text-sm font-bold text-amber-950">
+                <span className="text-sm font-semibold text-stone-900">
                   抜きドラ（北）
                 </span>
                 <HelpTip
@@ -482,40 +491,48 @@ export function RoundContextStep({
                   description="手牌の「北」を脇に抜いた枚数です。1 枚につきドラ +1 翻になりますが、役なしの代わりにはなりません。"
                 />
               </div>
-              <p className="text-xs text-amber-800">抜いた北の枚数（0〜4 枚）</p>
+              <p className="text-xs text-stone-500">抜いた北の枚数（0〜4 枚）</p>
             </div>
             <div className="flex items-center gap-2">
               <button
                 type="button"
                 aria-label="抜きドラを1枚減らす"
-                onClick={() =>
+                onClick={() => {
+                  const nextKita = Math.max(0, hand.kitaCount - 1);
                   onChangeHand({
                     ...hand,
-                    kitaCount: Math.max(0, hand.kitaCount - 1),
-                  })
-                }
+                    kitaCount: nextKita,
+                  });
+                  if (nextKita === 0 && !hasKanMeld && draft.rinshan) {
+                    onChangeDraft({ ...draft, rinshan: false });
+                  }
+                }}
                 disabled={hand.kitaCount <= 0}
-                className="flex h-10 w-10 items-center justify-center rounded-xl border border-amber-300 bg-white text-lg font-extrabold text-amber-950 disabled:opacity-40"
+                className="flex size-9 items-center justify-center rounded-lg border border-stone-300 bg-white text-base font-semibold text-stone-800 transition-colors duration-150 hover:bg-stone-50 disabled:opacity-40"
               >
                 −
               </button>
               <span
                 data-testid="kita-count"
-                className="w-8 text-center text-base font-extrabold text-amber-950"
+                className="w-7 text-center text-sm font-semibold text-stone-900 tabular-nums"
               >
                 {hand.kitaCount}
               </span>
               <button
                 type="button"
                 aria-label="抜きドラを1枚増やす"
-                onClick={() =>
+                onClick={() => {
+                  const nextKita = Math.min(4, hand.kitaCount + 1);
                   onChangeHand({
                     ...hand,
-                    kitaCount: Math.min(4, hand.kitaCount + 1),
-                  })
-                }
-                disabled={hand.kitaCount >= 4}
-                className="flex h-10 w-10 items-center justify-center rounded-xl border border-amber-300 bg-white text-lg font-extrabold text-amber-950 disabled:opacity-40"
+                    kitaCount: nextKita,
+                  });
+                  if (nextKita > 0 && (draft.tenhou || draft.chiihou)) {
+                    onChangeDraft({ ...draft, tenhou: false, chiihou: false });
+                  }
+                }}
+                disabled={hand.kitaCount >= 4 || totalNorthUsed >= 4}
+                className="flex size-9 items-center justify-center rounded-lg border border-stone-300 bg-white text-base font-semibold text-stone-800 transition-colors duration-150 hover:bg-stone-50 disabled:opacity-40"
               >
                 ＋
               </button>
@@ -525,29 +542,48 @@ export function RoundContextStep({
       </section>
 
       {/* オプション（本場・リーチ棒・特殊状況）折りたたみ */}
-      <section className="rounded-3xl border border-slate-200 bg-white p-4 shadow-sm">
+      <section className="overflow-hidden rounded-xl border border-stone-200 bg-white shadow-xs">
         <button
           type="button"
+          aria-expanded={optionsOpen}
+          aria-controls={optionsPanelId}
           onClick={() => setOptionsOpen((prev) => !prev)}
-          className="flex w-full items-center justify-between text-left"
+          className="flex w-full items-center justify-between gap-2 px-3.5 py-3 text-left transition-colors duration-150 hover:bg-stone-50"
         >
           <div>
-            <h3 className="text-sm font-bold text-slate-900">
-              その他の状況（本場・リーチ棒・特殊役）
+            <h3 className="text-sm font-semibold text-stone-900">
+              本場・リーチ棒・特殊役
             </h3>
-            <p className="text-xs text-slate-500">
+            <p className="text-xs text-stone-500 tabular-nums">
               {draft.honba > 0 || draft.riichiSticks > 0
                 ? `${draft.honba}本場 / リーチ棒 ${draft.riichiSticks}本`
-                : '必要なときだけ開いてください（初期値は 0）'}
+                : '必要なときだけ開く（初期値 0）'}
             </p>
           </div>
-          <span className="rounded-full bg-slate-100 px-3 py-1 text-xs font-bold text-slate-700">
-            {optionsOpen ? '閉じる' : '開く'}
-          </span>
+          <svg
+            width="16"
+            height="16"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            aria-hidden="true"
+            className={cn(
+              'shrink-0 text-stone-400 transition-transform duration-150',
+              optionsOpen && 'rotate-180',
+            )}
+          >
+            <path d="m6 9 6 6 6-6" />
+          </svg>
         </button>
 
         {optionsOpen && (
-          <div className="mt-4 space-y-3 border-t border-slate-100 pt-3">
+          <div
+            id={optionsPanelId}
+            className="space-y-3 border-t border-stone-200 px-3.5 py-3.5"
+          >
             <CounterRow
               label="本場（連荘・流局の積み棒）"
               helpTitle="本場（ホンバ）とは？"
@@ -566,32 +602,43 @@ export function RoundContextStep({
             />
 
             <div className="pt-1">
-              <p className="mb-2 text-xs font-bold text-slate-600">特殊な状況</p>
+              <p className="mb-2 text-xs font-medium text-stone-500">特殊な状況</p>
               <div className="grid grid-cols-2 gap-2">
                 {draft.winType === 'tsumo' && (
                   <>
                     <CheckChip
                       label="嶺上開花（カン直後ツモ）"
                       checked={draft.rinshan}
-                      onChange={(v) => onChangeDraft({ ...draft, rinshan: v })}
+                      disabled={!canSelectRinshan}
+                      onChange={(v) =>
+                        onChangeDraft(toggleSpecialContextFlag(draft, 'rinshan', v))
+                      }
                     />
                     <CheckChip
                       label="海底摸月（最後の1牌ツモ）"
                       checked={draft.haitei}
-                      onChange={(v) => onChangeDraft({ ...draft, haitei: v })}
+                      onChange={(v) =>
+                        onChangeDraft(toggleSpecialContextFlag(draft, 'haitei', v))
+                      }
                     />
                     {draft.isDealer === true && (
                       <CheckChip
                         label="天和（親の配牌あがり）"
                         checked={draft.tenhou}
-                        onChange={(v) => onChangeDraft({ ...draft, tenhou: v })}
+                        disabled={!canSelectBlessing}
+                        onChange={(v) =>
+                          onChangeDraft(toggleSpecialContextFlag(draft, 'tenhou', v))
+                        }
                       />
                     )}
                     {draft.isDealer === false && (
                       <CheckChip
                         label="地和（子の第1ツモあがり）"
                         checked={draft.chiihou}
-                        onChange={(v) => onChangeDraft({ ...draft, chiihou: v })}
+                        disabled={!canSelectBlessing}
+                        onChange={(v) =>
+                          onChangeDraft(toggleSpecialContextFlag(draft, 'chiihou', v))
+                        }
                       />
                     )}
                   </>
@@ -601,17 +648,21 @@ export function RoundContextStep({
                     <CheckChip
                       label="槍槓（相手の加槓をロン）"
                       checked={draft.chankan}
-                      onChange={(v) => onChangeDraft({ ...draft, chankan: v })}
+                      onChange={(v) =>
+                        onChangeDraft(toggleSpecialContextFlag(draft, 'chankan', v))
+                      }
                     />
                     <CheckChip
                       label="河底撈魚（最後の捨て牌ロン）"
                       checked={draft.houtei}
-                      onChange={(v) => onChangeDraft({ ...draft, houtei: v })}
+                      onChange={(v) =>
+                        onChangeDraft(toggleSpecialContextFlag(draft, 'houtei', v))
+                      }
                     />
                   </>
                 )}
                 {draft.winType === null && (
-                  <p className="col-span-2 text-xs text-slate-500">
+                  <p className="col-span-2 text-xs text-stone-500">
                     先に「ツモ / ロン」を選ぶと該当する特殊状況が表示されます。
                   </p>
                 )}
@@ -621,38 +672,37 @@ export function RoundContextStep({
         )}
       </section>
 
-      {/* 必須項目未選択ガード案内 */}
-      {!canCalculate && (
-        <div
-          role="status"
-          className="rounded-2xl border border-amber-300 bg-amber-50 px-4 py-3 text-xs text-amber-950"
-        >
-          <p className="font-bold">
-            あと {missingLabels.length} 項目選ぶと点数を計算できます（未選択項目あり）
-          </p>
-          <p className="mt-1 text-amber-800">
-            未選択：{missingLabels.join(' ／ ')}
-          </p>
+      {/* 親指が届く固定ボトムアクションバー */}
+      <div className="safe-bottom fixed inset-x-0 bottom-0 z-30 border-t border-stone-200 bg-white">
+        <div className="mx-auto max-w-md px-4 pt-2.5 pb-3">
+          {!canCalculate && (
+            <p
+              id={missingHintId}
+              role="status"
+              className="mb-2 truncate text-center text-xs font-medium text-amber-900 tabular-nums"
+            >
+              未選択（あと{missingLabels.length}項目）：{missingLabels.join('・')}
+            </p>
+          )}
+          <div className="flex gap-2">
+            <button
+              type="button"
+              onClick={onBack}
+              className="min-h-12 rounded-lg border border-stone-300 bg-white px-4 text-sm font-semibold text-stone-700 transition-colors duration-150 hover:bg-stone-50"
+            >
+              戻る
+            </button>
+            <button
+              type="button"
+              onClick={onCalculate}
+              disabled={!canCalculate}
+              aria-describedby={!canCalculate ? missingHintId : undefined}
+              className="min-h-12 flex-1 rounded-lg bg-emerald-800 px-4 text-sm font-semibold text-white transition-colors duration-150 hover:bg-emerald-900 disabled:cursor-not-allowed disabled:bg-stone-200 disabled:text-stone-500"
+            >
+              点数を計算する
+            </button>
+          </div>
         </div>
-      )}
-
-      {/* 下部アクションボタン */}
-      <div className="flex gap-2.5 pt-1">
-        <button
-          type="button"
-          onClick={onBack}
-          className="min-h-12 rounded-2xl border border-slate-300 bg-white px-4 text-sm font-bold text-slate-700"
-        >
-          手牌に戻る
-        </button>
-        <button
-          type="button"
-          onClick={onCalculate}
-          disabled={!canCalculate}
-          className="flex-1 min-h-12 rounded-2xl bg-emerald-700 px-4 text-base font-bold text-white shadow transition hover:bg-emerald-800 active:scale-[0.98] disabled:cursor-not-allowed disabled:bg-slate-300 disabled:text-slate-500"
-        >
-          点数を計算する
-        </button>
       </div>
 
       {/* ドラ表示牌ピッカー */}
@@ -666,9 +716,91 @@ export function RoundContextStep({
         subtitle="卓上でめくられている牌そのものをタップしてください（実際のドラは自動で次の牌になります）"
         playerCount={rule.playerCount}
         includeRedTiles={false}
+        baseTileUsage={totalPhysicalUsage}
         onSelect={handleAddDoraIndicator}
         onClose={() => setDoraPickerKind(null)}
       />
+    </div>
+  );
+}
+
+function FieldStatus({ done }: { readonly done: boolean }) {
+  if (done) {
+    return (
+      <span className="inline-flex items-center gap-1 text-[11px] font-medium text-emerald-800">
+        <svg
+          width="13"
+          height="13"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2.5"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          aria-hidden="true"
+        >
+          <path d="M20 6 9 17l-5-5" />
+        </svg>
+        選択済
+      </span>
+    );
+  }
+  return <span className="text-[11px] font-medium text-stone-400">必須</span>;
+}
+
+interface DoraIndicatorRowProps {
+  readonly label: string;
+  readonly indicator: TileCode;
+  readonly actualDora: TileCode;
+  readonly hitCount: number;
+  readonly onRemove: () => void;
+}
+
+function DoraIndicatorRow({
+  label,
+  indicator,
+  actualDora,
+  hitCount,
+  onRemove,
+}: DoraIndicatorRowProps) {
+  return (
+    <div className="flex items-center justify-between gap-2 rounded-lg border border-stone-200 bg-stone-50 px-3 py-2">
+      <div className="flex items-center gap-2">
+        <MahjongTile tile={indicator} size="xs" />
+        <span className="text-xs font-semibold text-stone-400" aria-hidden="true">
+          →
+        </span>
+        <MahjongTile tile={actualDora} size="xs" />
+        <div className="ml-1 text-xs">
+          <p className="font-semibold text-stone-900">
+            {label}：{getTileName(actualDora)}
+          </p>
+          <p className="text-stone-600 tabular-nums">
+            手牌に <strong className="font-semibold text-emerald-800">{hitCount} 枚</strong>
+          </p>
+        </div>
+      </div>
+      <button
+        type="button"
+        onClick={onRemove}
+        aria-label={`${label}の表示牌を削除`}
+        className="inline-flex size-8 items-center justify-center rounded-lg text-stone-500 transition-colors duration-150 hover:bg-stone-200/70 hover:text-stone-900"
+      >
+        <svg
+          width="14"
+          height="14"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          aria-hidden="true"
+        >
+          <path d="M18 6 6 18" />
+          <path d="m6 6 12 12" />
+        </svg>
+      </button>
     </div>
   );
 }
@@ -691,22 +823,25 @@ function SelectButton({
   return (
     <button
       type="button"
+      aria-pressed={selected}
       disabled={disabled}
       onClick={onClick}
-      className={`min-h-13 rounded-2xl border px-3 py-2 text-center transition active:scale-[0.98] ${
+      className={cn(
+        'min-h-12 rounded-lg border px-3 py-2 text-center transition-colors duration-150',
         selected
-          ? 'border-emerald-700 bg-emerald-700 text-white shadow'
+          ? 'border-emerald-800 bg-emerald-800 text-white'
           : disabled
-            ? 'cursor-not-allowed border-slate-100 bg-slate-100 text-slate-400'
-            : 'border-slate-200 bg-slate-50 text-slate-900 hover:border-emerald-400'
-      }`}
+            ? 'cursor-not-allowed border-stone-100 bg-stone-50 text-stone-300'
+            : 'border-stone-200 bg-stone-50 text-stone-900 hover:border-stone-300',
+      )}
     >
-      <span className="block text-sm font-extrabold">{title}</span>
+      <span className="block text-sm font-semibold">{title}</span>
       {subtitle !== undefined && (
         <span
-          className={`mt-0.5 block text-[11px] ${
-            selected ? 'text-emerald-100' : 'text-slate-500'
-          }`}
+          className={cn(
+            'mt-0.5 block text-[11px]',
+            selected ? 'text-emerald-100' : 'text-stone-500',
+          )}
         >
           {subtitle}
         </span>
@@ -733,27 +868,29 @@ function CounterRow({
   onChange,
 }: CounterRowProps) {
   return (
-    <div className="flex items-center justify-between gap-2 rounded-2xl bg-slate-50 px-3 py-2.5">
-      <div className="flex items-center text-xs font-bold text-slate-800">
+    <div className="flex items-center justify-between gap-2 rounded-lg bg-stone-50 px-3 py-2">
+      <div className="flex items-center text-xs font-medium text-stone-800">
         <span>{label}</span>
         <HelpTip title={helpTitle} description={helpDesc} />
       </div>
-      <div className="flex items-center gap-2">
+      <div className="flex items-center gap-1.5">
         <button
           type="button"
+          aria-label={`${label}を減らす`}
           onClick={() => onChange(Math.max(0, value - 1))}
           disabled={value <= 0}
-          className="flex h-9 w-9 items-center justify-center rounded-xl border border-slate-300 bg-white font-bold text-slate-800 disabled:opacity-40"
+          className="flex size-8 items-center justify-center rounded-lg border border-stone-300 bg-white text-sm font-semibold text-stone-800 transition-colors duration-150 hover:bg-stone-50 disabled:opacity-40"
         >
           −
         </button>
-        <span className="min-w-12 text-center text-xs font-extrabold text-slate-900">
+        <span className="min-w-12 text-center text-xs font-semibold text-stone-900 tabular-nums">
           {value} {unit}
         </span>
         <button
           type="button"
+          aria-label={`${label}を増やす`}
           onClick={() => onChange(value + 1)}
-          className="flex h-9 w-9 items-center justify-center rounded-xl border border-slate-300 bg-white font-bold text-slate-800"
+          className="flex size-8 items-center justify-center rounded-lg border border-stone-300 bg-white text-sm font-semibold text-stone-800 transition-colors duration-150 hover:bg-stone-50"
         >
           ＋
         </button>
@@ -765,23 +902,33 @@ function CounterRow({
 interface CheckChipProps {
   readonly label: string;
   readonly checked: boolean;
+  readonly disabled?: boolean;
   readonly onChange: (checked: boolean) => void;
 }
 
-function CheckChip({ label, checked, onChange }: CheckChipProps) {
+function CheckChip({
+  label,
+  checked,
+  disabled = false,
+  onChange,
+}: CheckChipProps) {
   return (
     <label
-      className={`flex min-h-11 cursor-pointer items-center gap-2 rounded-xl border px-2.5 py-1.5 text-xs font-bold ${
-        checked
-          ? 'border-emerald-600 bg-emerald-50 text-emerald-900'
-          : 'border-slate-200 bg-slate-50 text-slate-700'
-      }`}
+      className={cn(
+        'flex min-h-10 items-center gap-2 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors duration-150',
+        disabled
+          ? 'cursor-not-allowed border-stone-100 bg-stone-50 text-stone-400 opacity-60'
+          : checked
+            ? 'cursor-pointer border-emerald-800 bg-emerald-50/70 text-emerald-950'
+            : 'cursor-pointer border-stone-200 bg-stone-50 text-stone-700 hover:border-stone-300',
+      )}
     >
       <input
         type="checkbox"
         checked={checked}
+        disabled={disabled}
         onChange={(e) => onChange(e.target.checked)}
-        className="h-4 w-4 accent-emerald-700"
+        className="size-4 accent-emerald-800 disabled:cursor-not-allowed"
       />
       <span>{label}</span>
     </label>

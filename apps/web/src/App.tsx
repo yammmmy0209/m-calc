@@ -32,19 +32,21 @@ import {
   createEditableHandFromLayout,
   createEmptyEditableHand,
   createInitialDraftRoundContext,
+  sanitizeStateForPlayerCount,
   toHandInput,
   toRoundContext,
   type DraftRoundContext,
   type EditableHandState,
 } from './types/handEditor.js';
+import { cn } from './utils/cn.js';
 
 type WizardStep = 1 | 2 | 3 | 4;
 
 const STEP_LABELS: readonly { readonly step: WizardStep; readonly label: string }[] = [
-  { step: 1, label: '1. 撮影' },
-  { step: 2, label: '2. 確認' },
-  { step: 3, label: '3. 場況' },
-  { step: 4, label: '4. 点数' },
+  { step: 1, label: '撮影' },
+  { step: 2, label: '手牌' },
+  { step: 3, label: '場況' },
+  { step: 4, label: '点数' },
 ];
 
 export function App() {
@@ -88,7 +90,7 @@ export function App() {
     if (calculatedContext === null) {
       return null;
     }
-    const handInput = toHandInput(hand);
+    const handInput = toHandInput(hand, rule.playerCount);
     if (handInput === null) {
       return null;
     }
@@ -132,11 +134,33 @@ export function App() {
   }, [step]);
 
   const handleUpdateRule = (next: RuleConfig) => {
-    setRule(next);
-    saveRuleConfig(next);
-    // 三麻切替時に自風が北だった場合は未選択へ戻す
-    if (next.playerCount === 3 && draftContext.seatWind === 'north') {
-      setDraftContext((prev) => ({ ...prev, seatWind: null }));
+    // 四人打ち時は SPEC v1.1 §4.2 に準拠し 1 本場 = 300 点へ正規化する
+    const normalized: RuleConfig =
+      next.playerCount === 4 && next.honbaPoints !== 300
+        ? { ...next, honbaPoints: 300 }
+        : next;
+    setRule(normalized);
+    saveRuleConfig(normalized);
+
+    const sanitized = sanitizeStateForPlayerCount(
+      hand,
+      draftContext,
+      normalized.playerCount,
+    );
+    if (sanitized.hand !== hand) {
+      setHand(sanitized.hand);
+    }
+    if (sanitized.draft !== draftContext) {
+      setDraftContext(sanitized.draft);
+    }
+    if (
+      normalized.playerCount === 3 &&
+      calculatedContext?.seatWind === 'north'
+    ) {
+      setCalculatedContext(null);
+      if (step === 4) {
+        setStep(3);
+      }
     }
   };
 
@@ -213,7 +237,7 @@ export function App() {
   };
 
   const handleCalculate = () => {
-    const handInput = toHandInput(hand);
+    const handInput = toHandInput(hand, rule.playerCount);
     const context = toRoundContext(draftContext);
     if (handInput === null || context === null) {
       return;
@@ -231,42 +255,47 @@ export function App() {
     setStep(1);
   };
 
+  const handleNavigateStep = (target: WizardStep) => {
+    // すでに通過した前ステップへの戻り遷移のみステッパーから許可
+    if (target < step) {
+      setStep(target);
+    }
+  };
+
   return (
-    <div className="min-h-dvh w-full overflow-x-hidden bg-[#f5f6f2] pb-8 text-slate-900">
-      {/* 固定トップバー：四麻/三麻切替 ＋ ルール設定 */}
-      <header className="sticky top-0 z-30 border-b border-emerald-900/10 bg-white/95 backdrop-blur">
+    <div className="min-h-dvh w-full overflow-x-hidden bg-stone-100 text-stone-900">
+      {/* 固定トップバー：アプリタイトル ＋ 四麻/三麻切替 ＋ ルール設定 */}
+      <header className="safe-top sticky top-0 z-30 border-b border-stone-200 bg-white">
         <div className="mx-auto flex max-w-md items-center justify-between gap-2 px-4 py-2.5">
-          <div className="min-w-0">
-            <h1 className="truncate text-sm font-black tracking-tight text-emerald-950">
-              麻雀カメラ点数計算
+          <div className="flex min-w-0 items-center gap-2">
+            <h1 className="truncate text-sm font-bold text-stone-900">
+              麻雀点数計算
             </h1>
-            <p className="text-[10px] font-semibold text-slate-500">
-              初心者向けステップガイド
-              {!modelCacheState.isOnline && (
-                <span className="ml-1.5 rounded bg-amber-100 px-1.5 py-0.5 text-[9px] font-bold text-amber-900">
-                  オフライン
-                </span>
-              )}
-            </p>
+            {!modelCacheState.isOnline && (
+              <span className="shrink-0 rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold text-amber-900">
+                オフライン
+              </span>
+            )}
           </div>
 
-          {/* 四人打ち / 三人打ち 即切替タブ */}
+          {/* 四人打ち / 三人打ち 即切替 ＋ 設定 */}
           <div className="flex items-center gap-1.5">
             <div
               role="tablist"
               aria-label="対局人数モード"
-              className="flex rounded-xl bg-slate-100 p-0.5 text-xs font-bold"
+              className="flex rounded-lg bg-stone-100 p-0.5 text-xs font-semibold"
             >
               <button
                 type="button"
                 role="tab"
                 aria-selected={rule.playerCount === 4}
                 onClick={() => handleSwitchPlayerCount(4)}
-                className={`min-h-8 rounded-lg px-2.5 transition ${
+                className={cn(
+                  'min-h-8 rounded-md px-2.5 transition-colors duration-150',
                   rule.playerCount === 4
-                    ? 'bg-emerald-700 text-white shadow-sm'
-                    : 'text-slate-600'
-                }`}
+                    ? 'bg-white text-stone-900 shadow-xs'
+                    : 'text-stone-500 hover:text-stone-800',
+                )}
               >
                 四人打ち
               </button>
@@ -275,11 +304,12 @@ export function App() {
                 role="tab"
                 aria-selected={rule.playerCount === 3}
                 onClick={() => handleSwitchPlayerCount(3)}
-                className={`min-h-8 rounded-lg px-2.5 transition ${
+                className={cn(
+                  'min-h-8 rounded-md px-2.5 transition-colors duration-150',
                   rule.playerCount === 3
-                    ? 'bg-emerald-700 text-white shadow-sm'
-                    : 'text-slate-600'
-                }`}
+                    ? 'bg-white text-stone-900 shadow-xs'
+                    : 'text-stone-500 hover:text-stone-800',
+                )}
               >
                 三人打ち
               </button>
@@ -289,15 +319,15 @@ export function App() {
               type="button"
               onClick={() => setSettingsOpen(true)}
               aria-label="ルール設定とアプリ情報"
-              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-700 hover:border-emerald-500"
+              className="inline-flex size-9 shrink-0 items-center justify-center rounded-lg border border-stone-200 bg-white text-stone-600 transition-colors duration-150 hover:border-stone-300 hover:text-stone-900"
             >
               <svg
-                width="18"
-                height="18"
+                width="17"
+                height="17"
                 viewBox="0 0 24 24"
                 fill="none"
                 stroke="currentColor"
-                strokeWidth="2"
+                strokeWidth="1.9"
                 strokeLinecap="round"
                 strokeLinejoin="round"
                 aria-hidden="true"
@@ -309,34 +339,51 @@ export function App() {
           </div>
         </div>
 
-        {/* 4 ステップ進捗バー */}
+        {/* 4 ステップ進捗ナビ（通過済みステップへ 1 タップで戻れる） */}
         <nav
           aria-label="ステップ進捗"
-          className="mx-auto grid max-w-md grid-cols-4 gap-1 px-4 pb-2"
+          className="mx-auto grid max-w-md grid-cols-4 border-t border-stone-100 px-2"
         >
           {STEP_LABELS.map((item) => {
             const current = step === item.step;
             const passed = step > item.step;
             return (
-              <div
+              <button
                 key={item.step}
-                className={`rounded-lg py-1 text-center text-[11px] font-bold transition ${
+                type="button"
+                disabled={!passed}
+                aria-current={current ? 'step' : undefined}
+                onClick={() => handleNavigateStep(item.step)}
+                className={cn(
+                  'relative flex min-h-9 items-center justify-center gap-1 text-xs tabular-nums transition-colors duration-150',
                   current
-                    ? 'bg-emerald-700 text-white'
+                    ? 'font-semibold text-emerald-800'
                     : passed
-                      ? 'bg-emerald-100 text-emerald-900'
-                      : 'bg-slate-100 text-slate-400'
-                }`}
+                      ? 'cursor-pointer font-medium text-stone-700 hover:text-stone-950'
+                      : 'cursor-default font-normal text-stone-400',
+                )}
               >
-                {item.label}
-              </div>
+                <span>{item.step}.</span>
+                <span>{item.label}</span>
+                {current && (
+                  <span
+                    aria-hidden="true"
+                    className="absolute inset-x-3 bottom-0 h-0.5 rounded-full bg-emerald-800"
+                  />
+                )}
+              </button>
             );
           })}
         </nav>
       </header>
 
       {/* メインステップコンテナ */}
-      <main className="mx-auto max-w-md px-4 pt-4">
+      <main
+        className={cn(
+          'mx-auto max-w-md px-4 pt-4',
+          step === 1 ? 'pb-8' : 'pb-28',
+        )}
+      >
         {step === 1 && (
           <CaptureStep
             detectorMode={detectorMode}

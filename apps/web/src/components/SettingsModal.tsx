@@ -4,11 +4,13 @@ import {
   type RuleConfig,
 } from '@mahjong/mahjong-core';
 import { MODEL_VERSIONS } from '@mahjong/model-assets';
-import { useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
+import { attachModalAccessibility } from '../adapters/dialogAdapter.js';
 import {
   clearAllModelCaches,
   type ModelCacheState,
 } from '../adapters/modelCacheAdapter.js';
+import { cn } from '../utils/cn.js';
 import { HelpTip } from './HelpTip.js';
 
 export interface SettingsModalProps {
@@ -94,6 +96,15 @@ export function SettingsModal({
   onClose,
 }: SettingsModalProps) {
   const [cacheMessage, setCacheMessage] = useState<string | null>(null);
+  const dialogRef = useRef<HTMLDivElement | null>(null);
+  const titleId = useId();
+
+  useEffect(() => {
+    if (!open || dialogRef.current === null) {
+      return;
+    }
+    return attachModalAccessibility(dialogRef.current, onClose);
+  }, [open, onClose]);
 
   if (!open) {
     return null;
@@ -105,7 +116,7 @@ export function SettingsModal({
 
   const handleClearCache = async () => {
     await clearAllModelCaches();
-    setCacheMessage('保存済み AI モデルキャッシュをクリアしました。');
+    setCacheMessage('保存済みモデルキャッシュをクリアしました。');
     onRecheckCache?.();
   };
 
@@ -113,287 +124,325 @@ export function SettingsModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end justify-center bg-slate-900/50 sm:items-center"
-      role="dialog"
-      aria-modal="true"
-      aria-label="ルール設定とアプリ情報"
+      className="fixed inset-0 z-50 flex items-end justify-center bg-black/45 sm:items-center sm:p-4"
+      onClick={(event) => {
+        if (event.target === event.currentTarget) {
+          onClose();
+        }
+      }}
     >
-      <div className="max-h-[88vh] w-full max-w-md overflow-y-auto rounded-t-3xl bg-white p-5 shadow-2xl sm:rounded-3xl">
-        <div className="mb-4 flex items-center justify-between">
-          <div>
-            <h2 className="text-lg font-extrabold text-slate-900">
-              ルール設定・アプリ情報
-            </h2>
-            <p className="text-[11px] text-slate-500">
-              変更は自動保存され、計算結果にもすぐ反映されます
-            </p>
+      <div
+        ref={dialogRef}
+        tabIndex={-1}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
+        className="flex max-h-[90dvh] w-full max-w-md flex-col overflow-hidden rounded-t-2xl bg-stone-100 shadow-xl outline-none sm:rounded-2xl"
+      >
+        {/* 固定ヘッダー */}
+        <div className="shrink-0 border-b border-stone-200 bg-white px-4 py-3.5">
+          <div className="flex items-center justify-between gap-2">
+            <div>
+              <h2
+                id={titleId}
+                className="text-base font-semibold text-stone-900 text-balance"
+              >
+                ルール設定・アプリ情報
+              </h2>
+              <p className="text-xs text-stone-500">
+                変更は自動保存され、計算結果にもすぐ反映されます
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="設定を閉じる"
+              className="inline-flex size-9 shrink-0 items-center justify-center rounded-lg text-stone-500 transition-colors duration-150 hover:bg-stone-100 hover:text-stone-900"
+            >
+              <svg
+                width="18"
+                height="18"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <path d="M18 6 6 18" />
+                <path d="m6 6 12 12" />
+              </svg>
+            </button>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="min-h-10 rounded-full bg-slate-100 px-3.5 text-sm font-bold text-slate-700 hover:bg-slate-200"
-          >
-            閉じる
-          </button>
         </div>
 
-        {/* ワンタッププリセット（標準 / フリー雀荘 / Mリーグ風 / 三麻） */}
-        <section className="mb-5" aria-label="ルールプリセット">
-          <p className="mb-2 text-xs font-bold text-slate-500">
-            かんたんプリセット（標準・フリー雀荘切替）
-          </p>
-          <div className="grid grid-cols-2 gap-2">
-            {SETTINGS_RULE_PRESETS.map((preset) => {
-              const active = isSameRuleConfig(rule, preset.config);
-              return (
-                <button
-                  key={preset.id}
-                  type="button"
-                  aria-pressed={active}
-                  onClick={() => onChange({ ...preset.config })}
-                  className={`rounded-2xl border p-2.5 text-left transition ${
-                    active
-                      ? 'border-emerald-600 bg-emerald-50 shadow-sm'
-                      : 'border-slate-200 bg-slate-50 hover:border-emerald-400'
-                  }`}
-                >
-                  <div className="flex items-center justify-between gap-1">
-                    <span className="text-xs font-extrabold text-slate-900">
-                      {preset.label}
-                    </span>
-                    {active && (
-                      <span className="rounded-full bg-emerald-700 px-1.5 py-0.5 text-[10px] font-bold text-white">
-                        適用中
-                      </span>
+        {/* スクロール本文 */}
+        <div className="safe-bottom flex-1 space-y-5 overflow-y-auto px-4 py-4">
+          {/* ワンタッププリセット */}
+          <section aria-label="ルールプリセット">
+            <h3 className="mb-2 text-xs font-semibold text-stone-500">
+              ルールプリセット
+            </h3>
+            <div className="grid grid-cols-2 gap-2">
+              {SETTINGS_RULE_PRESETS.map((preset) => {
+                const active = isSameRuleConfig(rule, preset.config);
+                return (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => onChange({ ...preset.config })}
+                    className={cn(
+                      'rounded-xl border p-3 text-left transition-colors duration-150',
+                      active
+                        ? 'border-emerald-800 bg-emerald-50/70'
+                        : 'border-stone-200 bg-white hover:border-stone-300',
                     )}
-                  </div>
-                  <p className="mt-0.5 text-[11px] leading-snug text-slate-600">
-                    {preset.summary}
-                  </p>
-                </button>
-              );
-            })}
-          </div>
-        </section>
-
-        {/* 詳細ローカルルール設定（全 RuleConfig 11 項目） */}
-        <section
-          className="space-y-2.5 border-t border-slate-200 pt-4 text-sm"
-          aria-label="詳細ローカルルール"
-        >
-          <p className="text-xs font-bold text-slate-500">
-            詳細ローカルルール（全項目カスタマイズ）
-          </p>
-
-          {/* 1. ゲーム形式（四麻 / 三麻） */}
-          <SegmentedRow
-            label="ゲーム形式"
-            hint="四人打ち（34種）または三人打ち（萬子2〜8なし・北抜き対応）"
-            options={[
-              { value: 4 as const, label: '四人打ち' },
-              { value: 3 as const, label: '三人打ち' },
-            ]}
-            value={rule.playerCount}
-            onChange={(v) => update('playerCount', v)}
-          />
-
-          {/* 2. 切り上げ満貫 */}
-          <ToggleRow
-            label="切り上げ満貫"
-            hint="30符4翻（子7,700→8,000点）・60符3翻を満貫に繰り上げる"
-            helpTitle="切り上げ満貫とは？"
-            helpDescription="通常は 30符4翻＝子ロン 7,700点・親ロン 11,600点ですが、切り上げ満貫 ON では満貫（8,000点 / 12,000点）として計算します。Mリーグや多くのフリー雀荘で採用されています。"
-            checked={rule.kiriageMangan}
-            onChange={(v) => update('kiriageMangan', v)}
-          />
-
-          {/* 3. 赤ドラ */}
-          <ToggleRow
-            label="赤ドラ"
-            hint="赤い 5（赤五萬・赤五筒・赤五索）を各 ＋1 翻として数える"
-            checked={rule.redDora}
-            onChange={(v) => update('redDora', v)}
-          />
-
-          {/* 4. 食いタン */}
-          <ToggleRow
-            label="食いタン（鳴きタンヤオ）"
-            hint="ポン・チーをしていても 2〜8 だけのタンヤオを認める"
-            checked={rule.kuitan}
-            onChange={(v) => update('kuitan', v)}
-          />
-
-          {/* 5. 連風牌の雀頭 */}
-          <SegmentedRow
-            label="連風牌の雀頭"
-            hint="東場東家の「東」など、場風と自風が重なるアタマの符"
-            helpTitle="連風牌（レンプウハイ）の雀頭"
-            helpDescription="東場の親が「東」を 2 枚（アタマ）にしたとき、場風2符＋自風2符の合計 4 符にするルールと、2 符に抑えるルールがあります。"
-            options={[
-              { value: 4 as const, label: '4符' },
-              { value: 2 as const, label: '2符' },
-            ]}
-            value={rule.doubleWindPairFu}
-            onChange={(v) => update('doubleWindPairFu', v)}
-          />
-
-          {/* 6. 食い平和形ロン */}
-          <SegmentedRow
-            label="食い平和形ロン"
-            hint="鳴きあり・待ちや刻子で符がつかないロンあがりの符扱い"
-            helpTitle="食い平和形ロン（0符ベース）"
-            helpDescription="ポン・チーをした状態で符が 0 しか付かないロンあがりは、標準ルールでは 30 符に切り上げます。特殊ルールでは 20 符扱いにします。"
-            options={[
-              { value: 30 as const, label: '30符' },
-              { value: 20 as const, label: '20符' },
-            ]}
-            value={rule.openPinfuRonFu}
-            onChange={(v) => update('openPinfuRonFu', v)}
-          />
-
-          {/* 7. 数え役満 */}
-          <ToggleRow
-            label="数え役満（13翻以上）"
-            hint="ON: 13翻以上を役満にする / OFF: 三倍満止まり"
-            checked={rule.kazoeYakuman}
-            onChange={(v) => update('kazoeYakuman', v)}
-          />
-
-          {/* 8. ダブル役満 */}
-          <ToggleRow
-            label="ダブル役満"
-            hint="純正九蓮・四暗刻単騎・国士13面・大四喜を 2 倍役満にする"
-            checked={rule.doubleYakuman}
-            onChange={(v) => update('doubleYakuman', v)}
-          />
-
-          {/* 9. 役満の複合 */}
-          <ToggleRow
-            label="役満の複合"
-            hint="複数の役満が同時に成立したとき合算する（OFF はシングル上限）"
-            checked={rule.multipleYakuman}
-            onChange={(v) => update('multipleYakuman', v)}
-          />
-
-          {/* 10 & 11. 三人打ち・本場関連設定 */}
-          <div className="space-y-2 rounded-2xl border border-emerald-200 bg-emerald-50/50 p-3">
-            <div className="flex items-center justify-between">
-              <p className="text-xs font-bold text-emerald-900">
-                三人打ち・本場の設定
-              </p>
-              {rule.playerCount === 4 && (
-                <span className="rounded-full bg-white px-2 py-0.5 text-[10px] font-bold text-slate-500">
-                  ツモ損は三麻時に適用
-                </span>
-              )}
+                  >
+                    <div className="flex items-center justify-between gap-1">
+                      <span
+                        className={cn(
+                          'text-xs font-semibold',
+                          active ? 'text-emerald-950' : 'text-stone-900',
+                        )}
+                      >
+                        {preset.label}
+                      </span>
+                      {active && (
+                        <svg
+                          width="14"
+                          height="14"
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="currentColor"
+                          strokeWidth="2.5"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                          aria-hidden="true"
+                          className="shrink-0 text-emerald-800"
+                        >
+                          <path d="M20 6 9 17l-5-5" />
+                        </svg>
+                      )}
+                    </div>
+                    <p className="mt-1 text-[11px] leading-snug text-stone-500 text-pretty">
+                      {preset.summary}
+                    </p>
+                  </button>
+                );
+              })}
             </div>
+          </section>
 
-            <ToggleRow
-              label="三麻ツモ損あり"
-              hint="ON: 四麻と同じ各家額を 2 人から徴収 / OFF: 折半して上乗せ"
-              helpTitle="三麻のツモ損とは？"
-              helpDescription="三人打ちでツモあがりしたとき、いない北家の分の点数を減るままにするのが「ツモ損あり」、残りの 2 人で分け合って払うのが「ツモ損なし」です。"
-              checked={rule.sanmaTsumoLoss}
-              onChange={(v) => update('sanmaTsumoLoss', v)}
-            />
+          {/* 詳細ローカルルール設定（全 11 項目を 1 つの整然としたリスト面へ） */}
+          <section aria-label="詳細ローカルルール">
+            <h3 className="mb-2 text-xs font-semibold text-stone-500">
+              詳細ローカルルール
+            </h3>
 
-            <SegmentedRow
-              label="1 本場の点数"
-              hint="連荘や流局で増える 1 本場あたりの加算点（標準 300 点）"
-              options={[
-                { value: 300 as const, label: '300点' },
-                { value: 200 as const, label: '200点' },
-              ]}
-              value={rule.honbaPoints}
-              onChange={(v) => update('honbaPoints', v)}
-            />
-          </div>
-        </section>
+            <div className="divide-y divide-stone-200 overflow-hidden rounded-xl border border-stone-200 bg-white">
+              <SegmentedRow
+                label="ゲーム形式"
+                hint="四人打ち（34種）または三人打ち（萬子2〜8なし・北抜き対応）"
+                options={[
+                  { value: 4 as const, label: '四人打ち' },
+                  { value: 3 as const, label: '三人打ち' },
+                ]}
+                value={rule.playerCount}
+                onChange={(v) => update('playerCount', v)}
+              />
 
-        {/* このアプリについて / ライセンス（CC BY 4.0 帰属表記・PWA キャッシュ情報） */}
-        <section
-          className="mt-5 space-y-3 border-t border-slate-200 pt-4 text-xs leading-relaxed text-slate-600"
-          aria-label="このアプリについてとライセンス"
-        >
-          <h3 className="text-sm font-extrabold text-slate-900">
-            このアプリについて / ライセンス
-          </h3>
+              <ToggleRow
+                label="切り上げ満貫"
+                hint="30符4翻（子7,700→8,000点）・60符3翻を満貫に繰り上げる"
+                helpTitle="切り上げ満貫とは？"
+                helpDescription="通常は 30符4翻＝子ロン 7,700点・親ロン 11,600点ですが、切り上げ満貫 ON では満貫（8,000点 / 12,000点）として計算します。Mリーグや多くのフリー雀荘で採用されています。"
+                checked={rule.kiriageMangan}
+                onChange={(v) => update('kiriageMangan', v)}
+              />
 
-          <div className="rounded-2xl border border-slate-200 bg-slate-50 p-3.5">
-            <p className="font-bold text-slate-800">プライバシー・オフライン対応</p>
-            <p className="mt-1">
-              撮影した手牌画像や点数計算はすべてお使いの端末内（ブラウザ内）だけで完結し、外部サーバーへ送信されません。PWA としてホーム画面に追加するとオフラインでも利用できます。
-            </p>
-            {modelCacheState !== undefined && (
-              <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 rounded-xl bg-white px-3 py-2">
-                <div>
-                  <p className="font-bold text-slate-800">
-                    モデル定義:{' '}
-                    {modelCacheState.modelVersion.startsWith('v')
-                      ? modelCacheState.modelVersion
-                      : `v${modelCacheState.modelVersion}`}
+              <ToggleRow
+                label="赤ドラ"
+                hint="赤い 5（赤五萬・赤五筒・赤五索）を各 ＋1 翻として数える"
+                checked={rule.redDora}
+                onChange={(v) => update('redDora', v)}
+              />
+
+              <ToggleRow
+                label="食いタン（鳴きタンヤオ）"
+                hint="ポン・チーをしていても 2〜8 だけのタンヤオを認める"
+                checked={rule.kuitan}
+                onChange={(v) => update('kuitan', v)}
+              />
+
+              <SegmentedRow
+                label="連風牌の雀頭"
+                hint="東場東家の「東」など、場風と自風が重なるアタマの符"
+                helpTitle="連風牌（レンプウハイ）の雀頭"
+                helpDescription="東場の親が「東」を 2 枚（アタマ）にしたとき、場風2符＋自風2符の合計 4 符にするルールと、2 符に抑えるルールがあります。"
+                options={[
+                  { value: 4 as const, label: '4符' },
+                  { value: 2 as const, label: '2符' },
+                ]}
+                value={rule.doubleWindPairFu}
+                onChange={(v) => update('doubleWindPairFu', v)}
+              />
+
+              <SegmentedRow
+                label="食い平和形ロン"
+                hint="鳴きあり・待ちや刻子で符がつかないロンあがりの符扱い"
+                helpTitle="食い平和形ロン（0符ベース）"
+                helpDescription="ポン・チーをした状態で符が 0 しか付かないロンあがりは、標準ルールでは 30 符に切り上げます。特殊ルールでは 20 符扱いにします。"
+                options={[
+                  { value: 30 as const, label: '30符' },
+                  { value: 20 as const, label: '20符' },
+                ]}
+                value={rule.openPinfuRonFu}
+                onChange={(v) => update('openPinfuRonFu', v)}
+              />
+
+              <ToggleRow
+                label="数え役満（13翻以上）"
+                hint="ON: 13翻以上を役満にする / OFF: 三倍満止まり"
+                checked={rule.kazoeYakuman}
+                onChange={(v) => update('kazoeYakuman', v)}
+              />
+
+              <ToggleRow
+                label="ダブル役満"
+                hint="純正九蓮・四暗刻単騎・国士13面・大四喜を 2 倍役満にする"
+                checked={rule.doubleYakuman}
+                onChange={(v) => update('doubleYakuman', v)}
+              />
+
+              <ToggleRow
+                label="役満の複合"
+                hint="複数の役満が同時に成立したとき合算する（OFF はシングル上限）"
+                checked={rule.multipleYakuman}
+                onChange={(v) => update('multipleYakuman', v)}
+              />
+
+              <ToggleRow
+                label="三麻ツモ損あり"
+                hint={
+                  rule.playerCount === 4
+                    ? '三人打ち時に適用：四麻と同じ各家額を 2 人から徴収'
+                    : 'ON: 四麻と同じ各家額を 2 人から徴収 / OFF: 折半して上乗せ'
+                }
+                helpTitle="三麻のツモ損とは？"
+                helpDescription="三人打ちでツモあがりしたとき、いない北家の分の点数を減るままにするのが「ツモ損あり」、残りの 2 人で分け合って払うのが「ツモ損なし」です。"
+                checked={rule.sanmaTsumoLoss}
+                onChange={(v) => update('sanmaTsumoLoss', v)}
+              />
+
+              <SegmentedRow
+                label="1 本場の点数"
+                hint={
+                  rule.playerCount === 4
+                    ? '四人打ちは 300 点固定（三人打ち時は 200 点へ切替可）'
+                    : '連荘や流局で増える 1 本場あたりの加算点（標準三麻 200 点）'
+                }
+                options={[
+                  { value: 300 as const, label: '300点' },
+                  { value: 200 as const, label: '200点' },
+                ]}
+                disabledValues={rule.playerCount === 4 ? [200] : undefined}
+                value={rule.honbaPoints}
+                onChange={(v) => update('honbaPoints', v)}
+              />
+            </div>
+          </section>
+
+          {/* このアプリについて / ライセンス（CC BY 4.0 帰属表記・PWA キャッシュ情報） */}
+          <section
+            className="space-y-2.5 text-xs leading-relaxed text-stone-600"
+            aria-label="このアプリについてとライセンス"
+          >
+            <h3 className="text-xs font-semibold text-stone-500">
+              このアプリについて / ライセンス
+            </h3>
+
+            <div className="divide-y divide-stone-200 overflow-hidden rounded-xl border border-stone-200 bg-white">
+              <div className="p-3.5">
+                <p className="font-semibold text-stone-900">
+                  プライバシー・オフライン対応
+                </p>
+                <p className="mt-1 text-pretty">
+                  撮影した手牌画像や点数計算はすべてお使いの端末内（ブラウザ内）だけで完結し、外部サーバーへ送信されません。PWA としてホーム画面に追加するとオフラインでも利用できます。
+                </p>
+                {modelCacheState !== undefined && (
+                  <div className="mt-3 flex items-center justify-between gap-2 rounded-lg border border-stone-200 bg-stone-50 px-3 py-2">
+                    <div className="min-w-0">
+                      <p className="font-semibold text-stone-800 tabular-nums">
+                        モデル定義{' '}
+                        {modelCacheState.modelVersion.startsWith('v')
+                          ? modelCacheState.modelVersion
+                          : `v${modelCacheState.modelVersion}`}
+                      </p>
+                      <p className="truncate text-[11px] text-stone-500">
+                        {modelCacheState.message}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => void handleClearCache()}
+                      className="shrink-0 rounded-lg border border-stone-300 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-stone-700 transition-colors duration-150 hover:bg-stone-100"
+                    >
+                      再確認
+                    </button>
+                  </div>
+                )}
+                {cacheMessage !== null && (
+                  <p className="mt-2 text-[11px] font-medium text-emerald-800">
+                    {cacheMessage}
                   </p>
-                  <p className="text-[11px] text-slate-500">
-                    {modelCacheState.message}
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => void handleClearCache()}
-                  className="rounded-lg border border-slate-300 bg-slate-50 px-2.5 py-1 text-[11px] font-bold text-slate-700 hover:bg-slate-100"
-                >
-                  キャッシュ再確認
-                </button>
+                )}
               </div>
-            )}
-            {cacheMessage !== null && (
-              <p className="mt-1.5 text-[11px] font-semibold text-emerald-800">
-                {cacheMessage}
-              </p>
-            )}
-          </div>
 
-          <div className="rounded-2xl border border-slate-200 bg-slate-50 p-3.5">
-            <p className="font-bold text-slate-800">
-              データセット・ライセンス帰属表記（{attribution.license}）
-            </p>
-            <p className="mt-1">
-              本アプリの麻雀牌認識モデルは、以下の公開データセットを利用して学習しています。
-            </p>
-            <ul className="mt-1.5 list-disc space-y-1 pl-4">
-              <li>
-                データセット:{' '}
-                <span className="font-semibold text-slate-800">
-                  {attribution.datasetName}
-                </span>{' '}
-                ({attribution.datasetVersion})
-              </li>
-              <li>作者: {attribution.author}</li>
-              <li>
-                ライセンス:{' '}
-                <a
-                  href={attribution.licenseUrl}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="font-semibold text-emerald-800 underline"
-                >
-                  {attribution.license}
-                </a>
-              </li>
-              <li className="break-all">
-                URL:{' '}
-                <a
-                  href={attribution.url}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="text-emerald-800 underline"
-                >
-                  {attribution.url}
-                </a>
-              </li>
-            </ul>
-          </div>
-        </section>
+              <div className="p-3.5">
+                <p className="font-semibold text-stone-900">
+                  データセット・ライセンス帰属表記（{attribution.license}）
+                </p>
+                <p className="mt-1 text-pretty">
+                  本アプリの麻雀牌認識モデルは、以下の公開データセットを利用して学習しています。
+                </p>
+                <ul className="mt-2 list-disc space-y-1 pl-4">
+                  <li>
+                    データセット:{' '}
+                    <span className="font-medium text-stone-900">
+                      {attribution.datasetName}
+                    </span>{' '}
+                    ({attribution.datasetVersion})
+                  </li>
+                  <li>作者: {attribution.author}</li>
+                  <li>
+                    ライセンス:{' '}
+                    <a
+                      href={attribution.licenseUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="font-medium text-emerald-800 underline underline-offset-2 hover:text-emerald-950"
+                    >
+                      {attribution.license}
+                    </a>
+                  </li>
+                  <li className="break-all">
+                    URL:{' '}
+                    <a
+                      href={attribution.url}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="text-emerald-800 underline underline-offset-2 hover:text-emerald-950"
+                    >
+                      {attribution.url}
+                    </a>
+                  </li>
+                </ul>
+              </div>
+            </div>
+          </section>
+        </div>
       </div>
     </div>
   );
@@ -417,28 +466,35 @@ function ToggleRow({
   onChange,
 }: ToggleRowProps) {
   return (
-    <div className="flex items-center justify-between gap-3 rounded-xl bg-slate-50 px-3 py-2.5">
+    <div className="flex items-center justify-between gap-3 px-3.5 py-3">
       <div className="min-w-0 flex-1">
-        <div className="flex items-center font-semibold text-slate-800">
+        <div className="flex items-center text-sm font-medium text-stone-900">
           <span>{label}</span>
           {helpTitle !== undefined && helpDescription !== undefined && (
             <HelpTip title={helpTitle} description={helpDescription} />
           )}
         </div>
-        <div className="text-xs text-slate-500">{hint}</div>
+        <p className="mt-0.5 text-xs text-stone-500 text-pretty">{hint}</p>
       </div>
-      <label className="flex shrink-0 cursor-pointer items-center gap-1.5">
-        <span className="text-xs font-bold text-slate-600">
-          {checked ? 'ON' : 'OFF'}
-        </span>
-        <input
-          type="checkbox"
-          aria-label={label}
-          checked={checked}
-          onChange={(e) => onChange(e.target.checked)}
-          className="h-5 w-5 accent-emerald-700"
+      <button
+        type="button"
+        role="switch"
+        aria-checked={checked}
+        aria-label={label}
+        onClick={() => onChange(!checked)}
+        className={cn(
+          'relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full p-0.5 transition-colors duration-150',
+          checked ? 'bg-emerald-800' : 'bg-stone-300',
+        )}
+      >
+        <span
+          aria-hidden="true"
+          className={cn(
+            'size-5 rounded-full bg-white shadow-xs transition-transform duration-150',
+            checked ? 'translate-x-5' : 'translate-x-0',
+          )}
         />
-      </label>
+      </button>
     </div>
   );
 }
@@ -449,6 +505,7 @@ interface SegmentedRowProps<T extends string | number> {
   readonly helpTitle?: string;
   readonly helpDescription?: string;
   readonly options: readonly { readonly value: T; readonly label: string }[];
+  readonly disabledValues?: readonly T[];
   readonly value: T;
   readonly onChange: (value: T) => void;
 }
@@ -459,40 +516,49 @@ function SegmentedRow<T extends string | number>({
   helpTitle,
   helpDescription,
   options,
+  disabledValues,
   value,
   onChange,
 }: SegmentedRowProps<T>) {
   return (
-    <div className="flex items-center justify-between gap-2 rounded-xl bg-slate-50 px-3 py-2.5">
+    <div className="flex items-center justify-between gap-3 px-3.5 py-3">
       <div className="min-w-0 flex-1">
-        <div className="flex items-center font-semibold text-slate-800">
+        <div className="flex items-center text-sm font-medium text-stone-900">
           <span>{label}</span>
           {helpTitle !== undefined && helpDescription !== undefined && (
             <HelpTip title={helpTitle} description={helpDescription} />
           )}
         </div>
-        <div className="text-xs text-slate-500">{hint}</div>
+        <p className="mt-0.5 text-xs text-stone-500 text-pretty">{hint}</p>
       </div>
       <div
         role="group"
         aria-label={label}
-        className="flex shrink-0 rounded-lg bg-slate-200 p-0.5 text-xs font-bold"
+        className="flex shrink-0 rounded-lg bg-stone-100 p-0.5 text-xs font-semibold tabular-nums"
       >
-        {options.map((opt) => (
-          <button
-            key={String(opt.value)}
-            type="button"
-            aria-pressed={value === opt.value}
-            onClick={() => onChange(opt.value)}
-            className={`rounded-md px-2.5 py-1.5 transition ${
-              value === opt.value
-                ? 'bg-emerald-700 text-white shadow-sm'
-                : 'text-slate-600'
-            }`}
-          >
-            {opt.label}
-          </button>
-        ))}
+        {options.map((opt) => {
+          const active = value === opt.value;
+          const isDisabled = disabledValues?.includes(opt.value) ?? false;
+          return (
+            <button
+              key={String(opt.value)}
+              type="button"
+              disabled={isDisabled}
+              aria-pressed={active}
+              onClick={() => onChange(opt.value)}
+              className={cn(
+                'min-h-8 rounded-md px-2.5 transition-colors duration-150',
+                active
+                  ? 'bg-white text-stone-900 shadow-xs'
+                  : isDisabled
+                    ? 'cursor-not-allowed text-stone-300'
+                    : 'text-stone-500 hover:text-stone-800',
+              )}
+            >
+              {opt.label}
+            </button>
+          );
+        })}
       </div>
     </div>
   );

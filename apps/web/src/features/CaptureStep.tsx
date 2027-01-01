@@ -16,6 +16,7 @@ import {
   createMockCapturedImage,
   MOCK_SCENARIOS,
 } from '../adapters/mockTileDetector.js';
+import { cn } from '../utils/cn.js';
 
 export interface CaptureStepProps {
   readonly detectorMode: DetectorMode;
@@ -74,7 +75,6 @@ export function CaptureStep({
       const session = await startCameraStream();
       sessionRef.current = session;
       setCameraActive(true);
-      // video 要素へストリームをアタッチ
       requestAnimationFrame(() => {
         if (videoRef.current !== null) {
           videoRef.current.srcObject = session.stream;
@@ -133,21 +133,23 @@ export function CaptureStep({
     onCaptureComplete(mockImage, scenario);
   };
 
+  const progressRatio = Math.max(0, Math.min(1, modelCacheState.progress / 100));
+
   return (
     <div className="space-y-4">
       {/* モデル未配置・推論失敗・0 枚検出時の初心者向けフォールバック案内 */}
       {detectionFeedback !== null && (
         <section
           role="alert"
-          className="rounded-3xl border border-amber-300 bg-amber-50 p-4 shadow-sm"
+          className="rounded-xl border border-amber-300 bg-amber-50 p-4"
         >
-          <p className="text-sm font-extrabold text-amber-950">
+          <p className="text-sm font-semibold text-amber-950 text-balance">
             {detectionFeedback.title}
           </p>
-          <p className="mt-1 text-xs leading-relaxed text-amber-900">
+          <p className="mt-1 text-xs leading-relaxed text-amber-900 text-pretty">
             {detectionFeedback.message}
           </p>
-          <p className="mt-1.5 rounded-xl bg-white/80 px-3 py-2 text-xs leading-relaxed text-slate-700">
+          <p className="mt-2 border-t border-amber-200/80 pt-2 text-xs leading-relaxed text-stone-700 text-pretty">
             {detectionFeedback.hint}
           </p>
           <div className="mt-3 grid grid-cols-2 gap-2">
@@ -157,14 +159,14 @@ export function CaptureStep({
                 onClearFeedback();
                 void handleStartCamera();
               }}
-              className="min-h-11 rounded-xl border border-amber-400 bg-white px-3 text-xs font-bold text-amber-950"
+              className="min-h-10 rounded-lg border border-stone-300 bg-white px-3 text-xs font-semibold text-stone-900 transition-colors duration-150 hover:bg-stone-50"
             >
-              もう一度撮影する
+              もう一度撮影
             </button>
             <button
               type="button"
               onClick={onStartManualInput}
-              className="min-h-11 rounded-xl bg-emerald-700 px-3 text-xs font-bold text-white shadow-sm"
+              className="min-h-10 rounded-lg bg-emerald-800 px-3 text-xs font-semibold text-white transition-colors duration-150 hover:bg-emerald-900"
             >
               手動で牌を選ぶ
             </button>
@@ -173,8 +175,8 @@ export function CaptureStep({
       )}
 
       {/* 横長ガイド枠付きカメラエリア */}
-      <section className="overflow-hidden rounded-3xl border border-emerald-900/15 bg-slate-900 text-white shadow-lg">
-        <div className="relative aspect-16/10 w-full bg-gradient-to-br from-emerald-950 via-emerald-900 to-slate-900">
+      <section className="overflow-hidden rounded-xl border border-stone-200 bg-white shadow-xs">
+        <div className="relative aspect-16/10 w-full bg-stone-900">
           {cameraActive ? (
             <video
               ref={videoRef}
@@ -183,38 +185,38 @@ export function CaptureStep({
               className="h-full w-full object-cover"
             />
           ) : (
-            <div className="flex h-full w-full flex-col items-center justify-center px-5 text-center">
-              <div className="mb-2 inline-flex items-center gap-1.5 rounded-full bg-white/10 px-3 py-1 text-xs font-semibold text-emerald-200">
-                <span>STEP 1</span>
-                <span>•</span>
-                <span>手牌を読み取る</span>
-              </div>
-              <p className="text-sm font-bold text-white">
+            <div className="flex h-full w-full flex-col items-center justify-center px-6 text-center">
+              <p className="text-sm font-semibold text-white text-balance">
                 手牌を横長の枠に合わせて撮影してください
               </p>
-              <p className="mt-1 text-xs text-emerald-100/80">
-                真上〜少し斜めから、あがり牌を右端に少し離して撮ると正確です
+              <p className="mt-1 text-xs text-stone-300 text-pretty">
+                真上〜少し斜めから、あがり牌を右端に少し離すと正確に読み取れます
               </p>
             </div>
           )}
 
-          {/* 横長ガイド枠オーバーレイ */}
+          {/* カメラファインダー風ガイド枠 */}
           <div className="pointer-events-none absolute inset-0 flex items-center justify-center p-4">
-            <div className="h-[58%] w-full rounded-2xl border-2 border-dashed border-emerald-300/80 bg-emerald-400/5 shadow-[inset_0_0_24px_rgba(16,185,129,0.12)]">
-              <div className="flex h-full items-end justify-between px-3 pb-1.5 text-[10px] font-semibold text-emerald-200/90">
-                <span>← 手牌（門前）</span>
-                <span>あがり牌・鳴き →</span>
+            <div className="relative h-[58%] w-full rounded-lg border border-dashed border-white/50">
+              {/* 四隅のコーナーマーク */}
+              <span className="absolute -top-px -left-px size-3 rounded-tl-sm border-t-2 border-l-2 border-white" />
+              <span className="absolute -top-px -right-px size-3 rounded-tr-sm border-t-2 border-r-2 border-white" />
+              <span className="absolute -bottom-px -left-px size-3 rounded-bl-sm border-b-2 border-l-2 border-white" />
+              <span className="absolute -bottom-px -right-px size-3 rounded-br-sm border-b-2 border-r-2 border-white" />
+              <div className="flex h-full items-end justify-between px-2.5 pb-1.5 text-[10px] font-medium text-white/80">
+                <span>手牌（門前）</span>
+                <span>あがり牌・鳴き</span>
               </div>
             </div>
           </div>
         </div>
 
-        {/* カメラ操作ボタン群 */}
-        <div className="space-y-2.5 bg-slate-900/95 p-4">
+        {/* 操作ボタン群 */}
+        <div className="space-y-2.5 p-3.5">
           {cameraError !== null && (
             <p
               role="alert"
-              className="rounded-xl bg-red-500/20 px-3 py-2 text-xs font-medium text-red-200"
+              className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs font-medium text-red-800 text-pretty"
             >
               {cameraError}
             </p>
@@ -226,14 +228,14 @@ export function CaptureStep({
                 type="button"
                 onClick={handleTakePhoto}
                 disabled={isAnalyzing}
-                className="flex-1 min-h-12 rounded-2xl bg-emerald-500 px-4 text-base font-bold text-slate-950 shadow active:scale-[0.98] disabled:opacity-50"
+                className="min-h-12 flex-1 rounded-lg bg-emerald-800 px-4 text-sm font-semibold text-white transition-colors duration-150 hover:bg-emerald-900 disabled:opacity-50"
               >
-                {isAnalyzing ? '認識中...' : '撮影して認識する'}
+                {isAnalyzing ? '認識しています...' : '撮影して認識する'}
               </button>
               <button
                 type="button"
                 onClick={stopCamera}
-                className="min-h-12 rounded-2xl bg-slate-700 px-4 text-sm font-bold text-white"
+                className="min-h-12 rounded-lg border border-stone-300 bg-white px-4 text-sm font-medium text-stone-700 transition-colors duration-150 hover:bg-stone-50"
               >
                 やめる
               </button>
@@ -243,18 +245,32 @@ export function CaptureStep({
               type="button"
               onClick={handleStartCamera}
               disabled={isAnalyzing}
-              className="w-full min-h-12 rounded-2xl bg-emerald-500 px-4 text-base font-bold text-slate-950 shadow transition hover:bg-emerald-400 active:scale-[0.98] disabled:opacity-50"
+              className="inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-lg bg-emerald-800 px-4 text-sm font-semibold text-white transition-colors duration-150 hover:bg-emerald-900 disabled:opacity-50"
             >
-              カメラを起動して撮影
+              <svg
+                width="18"
+                height="18"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z" />
+                <circle cx="12" cy="13" r="3" />
+              </svg>
+              カメラで手牌を撮影
             </button>
           )}
 
-          <div className="grid grid-cols-2 gap-2.5">
+          <div className="grid grid-cols-2 gap-2">
             <button
               type="button"
               onClick={() => fileInputRef.current?.click()}
               disabled={isAnalyzing || isReadingAlbum}
-              className="min-h-12 rounded-2xl border border-white/20 bg-white/10 px-3 text-sm font-bold text-white transition hover:bg-white/15 active:scale-[0.98] disabled:opacity-50"
+              className="min-h-11 rounded-lg border border-stone-300 bg-white px-3 text-xs font-semibold text-stone-800 transition-colors duration-150 hover:bg-stone-50 disabled:opacity-50"
             >
               {isReadingAlbum ? '読み込み中...' : 'アルバムから選ぶ'}
             </button>
@@ -262,7 +278,7 @@ export function CaptureStep({
               type="button"
               onClick={onStartManualInput}
               disabled={isAnalyzing}
-              className="min-h-12 rounded-2xl border border-amber-300/40 bg-amber-400/15 px-3 text-sm font-bold text-amber-100 transition hover:bg-amber-400/25 active:scale-[0.98] disabled:opacity-50"
+              className="min-h-11 rounded-lg border border-stone-300 bg-white px-3 text-xs font-semibold text-stone-800 transition-colors duration-150 hover:bg-stone-50 disabled:opacity-50"
             >
               手動で牌を選ぶ
             </button>
@@ -276,17 +292,15 @@ export function CaptureStep({
             className="hidden"
           />
 
-          {/* 控えめなバックグラウンドモデルキャッシュ進捗・オフライン状態バー */}
+          {/* 控えめなモデルキャッシュ・オフライン状態行 */}
           <div
             role="status"
             aria-live="polite"
-            className="rounded-xl bg-white/5 px-3 py-2 text-[11px] text-slate-300"
+            className="border-t border-stone-100 pt-2.5 text-[11px] text-stone-500"
           >
             <div className="flex items-center justify-between gap-2">
-              <span className="truncate font-medium">
-                {modelCacheState.message}
-              </span>
-              <span className="shrink-0 font-bold text-emerald-300">
+              <span className="truncate">{modelCacheState.message}</span>
+              <span className="shrink-0 font-semibold text-stone-700 tabular-nums">
                 {modelCacheState.phase === 'downloading'
                   ? `${modelCacheState.progress}%`
                   : modelCacheState.phase === 'ready'
@@ -295,15 +309,15 @@ export function CaptureStep({
                       ? modelCacheState.modelVersion.startsWith('v')
                         ? modelCacheState.modelVersion
                         : `v${modelCacheState.modelVersion}`
-                      : 'OFFLINE'}
+                      : 'オフライン'}
               </span>
             </div>
             {(modelCacheState.phase === 'checking' ||
               modelCacheState.phase === 'downloading') && (
-              <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-white/10">
+              <div className="mt-1.5 h-1 w-full overflow-hidden rounded-full bg-stone-200">
                 <div
-                  className="h-full rounded-full bg-emerald-400 transition-all duration-300"
-                  style={{ width: `${modelCacheState.progress}%` }}
+                  className="h-full w-full origin-left rounded-full bg-emerald-800 transition-transform duration-150"
+                  style={{ transform: `scaleX(${progressRatio})` }}
                 />
               </div>
             )}
@@ -311,63 +325,58 @@ export function CaptureStep({
         </div>
       </section>
 
-      {/* モックモード時の 4 シナリオ切替パネル */}
+      {/* モックモード時の 4 シナリオ切替パネル（1 タップで即検証） */}
       {detectorMode === 'mock' && (
         <section
           aria-label="モック検出シナリオ選択"
-          className="rounded-3xl border border-emerald-200 bg-white p-4 shadow-sm"
+          className="overflow-hidden rounded-xl border border-stone-200 bg-white shadow-xs"
         >
-          <div className="mb-3 flex items-center justify-between gap-2">
-            <div>
-              <h2 className="text-sm font-bold text-emerald-950">
-                お試しモック認識（4 シナリオ）
-              </h2>
-              <p className="text-xs text-slate-500">
-                カメラなしでサンプル手牌から点数計算まで体験できます
-              </p>
-            </div>
-            <span className="shrink-0 rounded-full bg-emerald-100 px-2.5 py-1 text-[11px] font-bold text-emerald-800">
-              MOCK
-            </span>
+          <div className="border-b border-stone-200 px-4 py-3">
+            <h2 className="text-sm font-semibold text-stone-900 text-balance">
+              サンプル手牌で試す
+            </h2>
+            <p className="mt-0.5 text-xs text-stone-500 text-pretty">
+              カメラを使わずに認識〜点数計算まで確認できます
+            </p>
           </div>
 
-          <div className="space-y-2">
+          <div className="divide-y divide-stone-200">
             {MOCK_SCENARIOS.map((scenario) => {
               const active = selectedScenario === scenario.id;
               return (
-                <div
+                <button
                   key={scenario.id}
-                  className={`rounded-2xl border p-3 transition ${
-                    active
-                      ? 'border-emerald-600 bg-emerald-50/70'
-                      : 'border-slate-200 bg-slate-50/60'
-                  }`}
+                  type="button"
+                  disabled={isAnalyzing}
+                  onClick={() => handleRunMockScenario(scenario.id)}
+                  className={cn(
+                    'flex w-full items-center justify-between gap-3 px-4 py-3 text-left transition-colors duration-150 disabled:opacity-50',
+                    active ? 'bg-emerald-50/50' : 'hover:bg-stone-50',
+                  )}
                 >
-                  <div className="flex items-start justify-between gap-2">
-                    <button
-                      type="button"
-                      onClick={() => onSelectScenario(scenario.id)}
-                      className="flex-1 text-left"
-                    >
-                      <div className="flex items-center gap-1.5">
-                        <span className="text-sm font-bold text-slate-900">
-                          {scenario.title}
-                        </span>
-                      </div>
-                      <p className="mt-0.5 text-xs leading-relaxed text-slate-600">
-                        {scenario.description}
-                      </p>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleRunMockScenario(scenario.id)}
-                      disabled={isAnalyzing}
-                      className="shrink-0 min-h-10 rounded-xl bg-emerald-700 px-3 text-xs font-bold text-white shadow-sm transition hover:bg-emerald-800 active:scale-95 disabled:opacity-50"
-                    >
-                      認識する
-                    </button>
+                  <div className="min-w-0">
+                    <p className="text-sm font-medium text-stone-900">
+                      {scenario.title}
+                    </p>
+                    <p className="mt-0.5 text-xs leading-relaxed text-stone-500 text-pretty">
+                      {scenario.description}
+                    </p>
                   </div>
-                </div>
+                  <svg
+                    width="16"
+                    height="16"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    aria-hidden="true"
+                    className="shrink-0 text-stone-400"
+                  >
+                    <path d="m9 18 6-6-6-6" />
+                  </svg>
+                </button>
               );
             })}
           </div>

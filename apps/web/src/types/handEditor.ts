@@ -1,5 +1,6 @@
 import {
   isRedTile,
+  isSanmaForbiddenTile,
   isValidTileCode,
   normalizeTile,
   tileToIndex,
@@ -7,6 +8,7 @@ import {
   type HandInput,
   type Meld,
   type MeldType,
+  type PlayerCount,
   type RiichiState,
   type RoundContext,
   type TileCode,
@@ -262,7 +264,10 @@ export function toRoundContext(draft: DraftRoundContext): RoundContext | null {
 }
 
 /** EditableHandState を mahjong-core の HandInput へ変換する */
-export function toHandInput(hand: EditableHandState): HandInput | null {
+export function toHandInput(
+  hand: EditableHandState,
+  playerCount?: PlayerCount,
+): HandInput | null {
   if (hand.winTile === null) {
     return null;
   }
@@ -278,7 +283,8 @@ export function toHandInput(hand: EditableHandState): HandInput | null {
     winTile: hand.winTile.tile,
     doraIndicators: hand.doraIndicators,
     uraDoraIndicators: hand.uraDoraIndicators,
-    kitaCount: hand.kitaCount,
+    kitaCount:
+      playerCount !== undefined && playerCount !== 3 ? 0 : hand.kitaCount,
   };
 }
 
@@ -458,6 +464,161 @@ export function sortTilesForDisplay(
   tiles: readonly EditableTile[],
 ): EditableTile[] {
   return [...tiles].sort((a, b) => compareTileCode(a.tile, b.tile));
+}
+
+/** 手牌・あがり牌・副露・北抜き・表裏ドラ表示牌を含む物理牌の基準牌使用枚数マップを返す */
+export function countTotalPhysicalTileUsage(
+  hand: EditableHandState,
+  playerCount: PlayerCount,
+): Map<BaseTileCode, number> {
+  const counts = countBaseTileUsage(hand);
+  if (playerCount === 3 && hand.kitaCount > 0) {
+    counts.set('4z', (counts.get('4z') ?? 0) + hand.kitaCount);
+  }
+  for (const tile of hand.doraIndicators) {
+    if (isValidTileCode(tile)) {
+      const base = normalizeTile(tile);
+      counts.set(base, (counts.get(base) ?? 0) + 1);
+    }
+  }
+  for (const tile of hand.uraDoraIndicators) {
+    if (isValidTileCode(tile)) {
+      const base = normalizeTile(tile);
+      counts.set(base, (counts.get(base) ?? 0) + 1);
+    }
+  }
+  return counts;
+}
+
+/** 三人打ちモード時の禁止牌（2m〜8m, 0m）およびチー副露の混入有無を判定する */
+export function hasSanmaViolations(hand: EditableHandState): {
+  readonly hasForbiddenTiles: boolean;
+  readonly hasChiMeld: boolean;
+} {
+  const hasForbiddenTiles = collectEditableTileCodes(hand).some((t) =>
+    isSanmaForbiddenTile(t),
+  );
+  const hasChiMeld = hand.melds.some((m) => m.type === 'chi');
+  return { hasForbiddenTiles, hasChiMeld };
+}
+
+/** 四人打ち⇔三人打ち切替時に矛盾する非表示状態（四麻での kitaCount や三麻での北家・禁止ドラ表示牌）を正規化する */
+export function sanitizeStateForPlayerCount(
+  hand: EditableHandState,
+  draft: DraftRoundContext,
+  playerCount: PlayerCount,
+): {
+  readonly hand: EditableHandState;
+  readonly draft: DraftRoundContext;
+} {
+  if (playerCount === 4) {
+    const nextHand =
+      hand.kitaCount !== 0 ? { ...hand, kitaCount: 0 } : hand;
+    return { hand: nextHand, draft };
+  }
+
+  const nextDora = hand.doraIndicators.filter((t) => !isSanmaForbiddenTile(t));
+  const nextUra = hand.uraDoraIndicators.filter(
+    (t) => !isSanmaForbiddenTile(t),
+  );
+  const nextHand =
+    nextDora.length !== hand.doraIndicators.length ||
+    nextUra.length !== hand.uraDoraIndicators.length
+      ? {
+          ...hand,
+          doraIndicators: nextDora,
+          uraDoraIndicators: nextUra,
+        }
+      : hand;
+  const nextDraft =
+    draft.seatWind === 'north' ? { ...draft, seatWind: null } : draft;
+  return { hand: nextHand, draft: nextDraft };
+}
+
+export type SpecialContextFlag =
+  | 'ippatsu'
+  | 'rinshan'
+  | 'haitei'
+  | 'tenhou'
+  | 'chiihou'
+  | 'chankan'
+  | 'houtei';
+
+/** 同時成立し得ない特殊役フラグを排他制御付きで切り替える純粋関数 */
+export function toggleSpecialContextFlag(
+  draft: DraftRoundContext,
+  flag: SpecialContextFlag,
+  checked: boolean,
+): DraftRoundContext {
+  if (!checked) {
+    return { ...draft, [flag]: false };
+  }
+
+  switch (flag) {
+    case 'ippatsu':
+      return {
+        ...draft,
+        ippatsu: true,
+        rinshan: false,
+        tenhou: false,
+        chiihou: false,
+      };
+    case 'rinshan':
+      return {
+        ...draft,
+        rinshan: true,
+        haitei: false,
+        ippatsu: false,
+        tenhou: false,
+        chiihou: false,
+      };
+    case 'haitei':
+      return {
+        ...draft,
+        haitei: true,
+        rinshan: false,
+        tenhou: false,
+        chiihou: false,
+      };
+    case 'tenhou':
+      return {
+        ...draft,
+        tenhou: true,
+        chiihou: false,
+        rinshan: false,
+        haitei: false,
+        ippatsu: false,
+        riichi:
+          draft.riichi === 'riichi' || draft.riichi === 'double_riichi'
+            ? 'none'
+            : draft.riichi,
+      };
+    case 'chiihou':
+      return {
+        ...draft,
+        chiihou: true,
+        tenhou: false,
+        rinshan: false,
+        haitei: false,
+        ippatsu: false,
+        riichi:
+          draft.riichi === 'riichi' || draft.riichi === 'double_riichi'
+            ? 'none'
+            : draft.riichi,
+      };
+    case 'chankan':
+      return {
+        ...draft,
+        chankan: true,
+        houtei: false,
+      };
+    case 'houtei':
+      return {
+        ...draft,
+        houtei: true,
+        chankan: false,
+      };
+  }
 }
 
 /**

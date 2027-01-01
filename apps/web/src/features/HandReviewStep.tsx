@@ -5,7 +5,7 @@ import {
   type TileCode,
 } from '@mahjong/mahjong-core';
 import type { TileCandidate } from '@mahjong/vision-core';
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import type { CapturedImage } from '../adapters/detectorTypes.js';
 import { HelpTip } from '../components/HelpTip.js';
 import { MahjongTile } from '../components/MahjongTile.js';
@@ -21,12 +21,14 @@ import {
   deriveCurrentWarnings,
   getClosedAndWinCount,
   getExpectedClosedAndWinCount,
+  hasSanmaViolations,
   removeLastTileFromHand,
   removeTileFromHand,
   type EditableHandState,
   type EditableMeld,
   type EditableTile,
 } from '../types/handEditor.js';
+import { cn } from '../utils/cn.js';
 
 export interface HandReviewStepProps {
   readonly hand: EditableHandState;
@@ -69,6 +71,7 @@ export function HandReviewStep({
   const [addedHistory, setAddedHistory] = useState<readonly ('closed' | 'win')[]>([]);
   const [activeMeldMenuId, setActiveMeldMenuId] = useState<string | null>(null);
   const [showAddMeldChoice, setShowAddMeldChoice] = useState(false);
+  const proceedHintId = useId();
 
   const warnings = deriveCurrentWarnings(hand);
   const hasCountMismatch = warnings.some((w) => w.code === 'TILE_COUNT_MISMATCH');
@@ -77,10 +80,17 @@ export function HandReviewStep({
   const closedAndWin = getClosedAndWinCount(hand);
   const expectedClosedAndWin = getExpectedClosedAndWinCount(hand);
   const remainingTiles = Math.max(0, expectedClosedAndWin - closedAndWin);
+  const sanmaViolations =
+    playerCount === 3
+      ? hasSanmaViolations(hand)
+      : { hasForbiddenTiles: false, hasChiMeld: false };
+  const hasAnySanmaViolation =
+    sanmaViolations.hasForbiddenTiles || sanmaViolations.hasChiMeld;
   const canProceed =
     hand.winTile !== null &&
     closedAndWin === expectedClosedAndWin &&
-    hand.melds.length * 3 + closedAndWin === 14;
+    hand.melds.length * 3 + closedAndWin === 14 &&
+    !hasAnySanmaViolation;
 
   const isContinuousAddMode = pickerTarget?.kind === 'add_closed';
   const baseTileUsage = isContinuousAddMode ? countBaseTileUsage(hand) : undefined;
@@ -122,7 +132,6 @@ export function HandReviewStep({
     }
 
     if (pickerTarget.kind === 'add_closed') {
-      // 連続入力モード：シートを閉じずにそのまま次の牌をタップできる
       const result = appendTileToHand(hand, tile);
       if (result.addedTo !== null) {
         onChangeHand(result.hand);
@@ -230,7 +239,6 @@ export function HandReviewStep({
     }
 
     if (action === 'unmeld') {
-      // 鳴いていない → 門前手牌に戻す
       const returned = target.tiles.map((t) => ({
         ...t,
         isRotated: false,
@@ -262,7 +270,7 @@ export function HandReviewStep({
     setActiveMeldMenuId(null);
   };
 
-  // サンプル手牌を 1 タップセット（手動入力時の初心者サポート）
+  // サンプル手牌を 1 タップセット
   const handleFillQuickSample = () => {
     const tiles: TileCode[] =
       playerCount === 3
@@ -289,10 +297,9 @@ export function HandReviewStep({
   if (pickerTarget?.kind === 'closed') {
     const item = hand.closedTiles[pickerTarget.index];
     pickerTitle = '手牌を修正する';
-    pickerSubtitle =
-      item?.isLowConfidence
-        ? 'AI の自信が低い牌です。上位候補または下の一覧から正しい牌を選んでください'
-        : '正しい牌をタップして入れ替えます';
+    pickerSubtitle = item?.isLowConfidence
+      ? '自信が低い牌です。上位候補または一覧から正しい牌を選んでください'
+      : '正しい牌をタップして入れ替えます';
     pickerCandidates = item?.isLowConfidence ? item.candidates : undefined;
     pickerSelectedTile = item?.tile ?? null;
     pickerOnDelete = handleDeleteCurrentTarget;
@@ -318,7 +325,7 @@ export function HandReviewStep({
     pickerCandidates = item?.isLowConfidence ? item.candidates : undefined;
     pickerSelectedTile = item?.tile ?? null;
   } else if (pickerTarget?.kind === 'add_meld_base') {
-    pickerTitle = `${MELD_LABEL[pickerTarget.meldType]} の基準牌を選ぶ`;
+    pickerTitle = `${MELD_LABEL[pickerTarget.meldType]} の基準牌`;
     pickerSubtitle =
       pickerTarget.meldType === 'chi'
         ? '順子のいちばん小さい数牌（例：345 なら 3）を選んでください'
@@ -329,21 +336,20 @@ export function HandReviewStep({
     <div className="space-y-4">
       {/* ヘッダー＋元画像比較トグル */}
       <div className="flex items-center justify-between gap-2">
-        <div>
-          <span className="text-xs font-bold text-emerald-700">STEP 2 / 4</span>
-          <h2 className="text-lg font-extrabold text-slate-900">
-            手牌の確認・修正
-          </h2>
-        </div>
+        <h2 className="text-base font-bold text-stone-900 text-balance">
+          手牌の確認・修正
+        </h2>
         {capturedImage !== null && (
           <button
             type="button"
+            aria-pressed={showOriginalImage}
             onClick={() => setShowOriginalImage((prev) => !prev)}
-            className={`min-h-10 rounded-full border px-3.5 text-xs font-bold transition ${
+            className={cn(
+              'min-h-9 rounded-lg border px-3 text-xs font-semibold transition-colors duration-150',
               showOriginalImage
-                ? 'border-emerald-600 bg-emerald-700 text-white'
-                : 'border-slate-300 bg-white text-slate-700 hover:border-emerald-500'
-            }`}
+                ? 'border-emerald-800 bg-emerald-800 text-white'
+                : 'border-stone-300 bg-white text-stone-700 hover:bg-stone-50',
+            )}
           >
             {showOriginalImage ? '写真を隠す' : '写真を見る'}
           </button>
@@ -352,15 +358,34 @@ export function HandReviewStep({
 
       {/* 元画像比較プレビュー */}
       {showOriginalImage && capturedImage !== null && (
-        <div className="overflow-hidden rounded-2xl border border-slate-200 bg-slate-900 shadow-sm">
+        <div className="overflow-hidden rounded-xl border border-stone-200 bg-stone-900">
           <img
             src={capturedImage.dataUrl}
             alt="撮影した手牌の元画像"
             className="max-h-52 w-full object-contain"
           />
-          <p className="bg-slate-800 px-3 py-1.5 text-[11px] text-slate-200">
-            元画像と下の牌を見比べて、違う牌があればタップして直せます
+          <p className="bg-stone-800 px-3 py-1.5 text-[11px] text-stone-200">
+            元画像と見比べて、違う牌があれば下からタップして修正できます
           </p>
+        </div>
+      )}
+
+      {/* 三人打ちモード時の禁止牌・チー混入リカバリーバナー */}
+      {hasAnySanmaViolation && (
+        <div
+          role="alert"
+          className="space-y-1 rounded-lg border border-red-200 border-l-4 border-l-red-600 bg-white px-3.5 py-2.5 text-xs leading-relaxed text-red-900"
+        >
+          {sanmaViolations.hasForbiddenTiles && (
+            <p className="font-medium text-pretty">
+              三人打ちでは萬子の 2〜8（赤五萬を含む）は使用できません。該当する牌をタップして修正してください。
+            </p>
+          )}
+          {sanmaViolations.hasChiMeld && (
+            <p className="font-medium text-pretty">
+              三人打ちではチーはできません。「種類を変更」からポンまたは「鳴いていない」に変更してください。
+            </p>
+          )}
         </div>
       )}
 
@@ -374,30 +399,31 @@ export function HandReviewStep({
               <div
                 key={w.code}
                 role="status"
-                className={`rounded-2xl border px-3.5 py-2.5 text-xs leading-relaxed ${
+                className={cn(
+                  'rounded-lg border-l-4 border bg-white px-3.5 py-2.5 text-xs leading-relaxed',
                   isError
-                    ? 'border-red-200 bg-red-50 text-red-900'
-                    : 'border-amber-200 bg-amber-50 text-amber-950'
-                }`}
+                    ? 'border-red-200 border-l-red-600 text-red-900'
+                    : 'border-amber-200 border-l-amber-500 text-amber-950',
+                )}
               >
-                <div className="flex items-start justify-between gap-2">
-                  <p className="font-bold">{w.message}</p>
+                <div className="flex items-center justify-between gap-2">
+                  <p className="font-medium text-pretty">{w.message}</p>
                   {w.code === 'TILE_COUNT_MISMATCH' && closedAndWin < expectedClosedAndWin && (
                     <button
                       type="button"
                       onClick={openContinuousPicker}
-                      className="shrink-0 rounded-lg bg-red-600 px-2.5 py-1 text-[11px] font-bold text-white"
+                      className="shrink-0 rounded-md bg-red-600 px-2.5 py-1.5 text-[11px] font-semibold text-white transition-colors duration-150 hover:bg-red-700"
                     >
-                      ＋ 牌を追加
+                      牌を追加
                     </button>
                   )}
                   {w.code === 'WIN_TILE_UNCERTAIN' && hand.closedTiles.length > 0 && (
                     <button
                       type="button"
                       onClick={() => setSelectWinMode((prev) => !prev)}
-                      className="shrink-0 rounded-lg bg-amber-500 px-2.5 py-1 text-[11px] font-bold text-white"
+                      className="shrink-0 rounded-md bg-amber-600 px-2.5 py-1.5 text-[11px] font-semibold text-white transition-colors duration-150 hover:bg-amber-700"
                     >
-                      {selectWinMode ? '選択中...' : 'タップで選ぶ'}
+                      {selectWinMode ? '選択中' : 'タップで選ぶ'}
                     </button>
                   )}
                 </div>
@@ -408,71 +434,67 @@ export function HandReviewStep({
       )}
 
       {/* 手牌（門前＋あがり牌）横1列セクション */}
-      <section className="rounded-3xl border border-slate-200 bg-white px-3 py-4 shadow-sm">
+      <section className="rounded-xl border border-stone-200 bg-white p-3.5 shadow-xs">
         <div className="mb-3 flex items-center justify-between gap-2">
           <div className="flex items-center">
-            <h3 className="text-sm font-bold text-slate-900">
-              手牌（{closedAndWin} / {expectedClosedAndWin} 枚）
+            <h3 className="text-sm font-semibold text-stone-900 tabular-nums">
+              手牌 {closedAndWin}/{expectedClosedAndWin} 枚
             </h3>
             <HelpTip
               title="手牌（門前＋あがり牌）"
               description="ポンやチーで鳴かずに持っている手牌と、右端のあがり牌（最後の 1 枚）を横 1 列に表示しています。各牌をタップすると入れ替えや削除ができます。"
             />
           </div>
-          <div className="flex items-center gap-1.5">
-            {closedAndWin === 0 && (
-              <button
-                type="button"
-                onClick={handleFillQuickSample}
-                className="min-h-9 rounded-xl border border-emerald-200 bg-emerald-50 px-2.5 text-xs font-bold text-emerald-800"
-              >
-                サンプル入力
-              </button>
-            )}
+          {closedAndWin > 0 && (
             <button
               type="button"
               onClick={openContinuousPicker}
-              className="min-h-9 rounded-xl bg-emerald-700 px-3 text-xs font-bold text-white shadow-sm active:scale-95"
+              className="min-h-8 rounded-lg border border-stone-300 bg-white px-2.5 text-xs font-semibold text-stone-800 tabular-nums transition-colors duration-150 hover:bg-stone-50"
             >
-              {closedAndWin === 0
-                ? '＋ 連続入力'
-                : remainingTiles > 0
-                  ? `＋ 追加（あと${remainingTiles}）`
-                  : '＋ 牌を追加'}
+              {remainingTiles > 0 ? `＋ 追加（あと${remainingTiles}）` : '＋ 牌を追加'}
             </button>
-          </div>
+          )}
         </div>
 
         {selectWinMode && (
-          <p className="mb-2.5 rounded-xl bg-amber-100 px-3 py-2 text-xs font-bold text-amber-950">
-            あがり牌にしたい牌を 1 回タップしてください（1 タップで切り替わります）
+          <p className="mb-2.5 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs font-medium text-amber-950">
+            あがり牌にしたい牌を 1 回タップしてください
           </p>
         )}
 
         {closedAndWin === 0 ? (
-          <div className="rounded-2xl border border-dashed border-slate-300 bg-slate-50 px-4 py-6 text-center">
-            <p className="text-xs font-medium text-slate-600">
-              まだ牌が入っていません。下のボタンから手牌をまとめて連続入力できます。
+          <div className="rounded-lg border border-dashed border-stone-300 bg-stone-50 px-4 py-7 text-center">
+            <p className="text-xs text-stone-600 text-pretty">
+              まだ牌が入っていません。牌ピッカーからまとめて連続入力できます。
             </p>
             <button
               type="button"
               onClick={openContinuousPicker}
-              className="mt-3 min-h-10 rounded-xl bg-emerald-700 px-4 text-xs font-bold text-white shadow-sm active:scale-95"
+              className="mt-3 min-h-11 rounded-lg bg-emerald-800 px-5 text-sm font-semibold text-white transition-colors duration-150 hover:bg-emerald-900"
             >
-              ＋ 牌を連続入力する
+              牌を連続入力する
             </button>
+            <div className="mt-2.5">
+              <button
+                type="button"
+                onClick={handleFillQuickSample}
+                className="text-xs font-medium text-stone-500 underline underline-offset-2 hover:text-stone-800"
+              >
+                サンプル手牌で試す
+              </button>
+            </div>
           </div>
         ) : (
           <>
             {/* 横1列手牌表示（門前牌 ＋ 少し空けて右端にあがり牌） */}
             <div
               data-testid="hand-single-row"
-              className="flex flex-nowrap items-end gap-0.5 overflow-x-auto px-1.5 pt-2 pb-5"
+              className="flex flex-nowrap items-end gap-0.5 overflow-x-auto rounded-lg border border-stone-200 bg-stone-50 px-2 pt-2.5 pb-5"
             >
               {hand.closedTiles.map((item, idx) => (
                 <div
                   key={item.id}
-                  className="flex-1 min-w-[18px] max-w-[38px]"
+                  className="min-w-[18px] max-w-[38px] flex-1"
                 >
                   <MahjongTile
                     tile={item.tile}
@@ -493,9 +515,9 @@ export function HandReviewStep({
                 </div>
               ))}
 
-              {/* 右端のあがり牌スロット（強調枠＋「あがり」バッジ） */}
+              {/* 右端のあがり牌スロット */}
               {hand.winTile !== null ? (
-                <div className="relative ml-1.5 flex-1 min-w-[18px] max-w-[38px]">
+                <div className="relative ml-1.5 min-w-[18px] max-w-[38px] flex-1">
                   <MahjongTile
                     tile={hand.winTile.tile}
                     fluid
@@ -505,7 +527,7 @@ export function HandReviewStep({
                     ariaLabel={`あがり牌 ${getTileName(hand.winTile.tile)}（タップして修正）`}
                     onClick={() => setPickerTarget({ kind: 'win' })}
                   />
-                  <span className="pointer-events-none absolute -bottom-4 left-1/2 -translate-x-1/2 whitespace-nowrap rounded bg-amber-500 px-1 text-[8px] leading-tight font-extrabold text-white">
+                  <span className="pointer-events-none absolute -bottom-4 left-1/2 -translate-x-1/2 whitespace-nowrap rounded bg-amber-600 px-1 text-[8px] leading-tight font-semibold text-white">
                     あがり
                   </span>
                 </div>
@@ -514,10 +536,10 @@ export function HandReviewStep({
                   type="button"
                   onClick={() => setPickerTarget({ kind: 'win' })}
                   aria-label="あがり牌を選択"
-                  className="relative ml-1.5 flex aspect-[60/84] flex-1 min-w-[18px] max-w-[38px] items-center justify-center rounded-md border-2 border-dashed border-amber-400 bg-amber-50 text-[10px] font-bold text-amber-800"
+                  className="relative ml-1.5 flex aspect-[60/84] min-w-[18px] max-w-[38px] flex-1 items-center justify-center rounded-md border-2 border-dashed border-amber-500 bg-amber-50 text-[10px] font-bold text-amber-800"
                 >
                   ＋
-                  <span className="pointer-events-none absolute -bottom-4 left-1/2 -translate-x-1/2 whitespace-nowrap rounded bg-amber-400 px-1 text-[8px] leading-tight font-extrabold text-amber-950">
+                  <span className="pointer-events-none absolute -bottom-4 left-1/2 -translate-x-1/2 whitespace-nowrap rounded bg-amber-500 px-1 text-[8px] leading-tight font-semibold text-white">
                     あがり
                   </span>
                 </button>
@@ -525,17 +547,13 @@ export function HandReviewStep({
             </div>
 
             {/* あがり牌ステータス＆1タップ切替バー */}
-            <div
-              className={`mt-1 flex flex-wrap items-center justify-between gap-2 rounded-2xl border px-3 py-2 text-xs ${
-                hasWinUncertain
-                  ? 'border-amber-300 bg-amber-50/80'
-                  : 'border-amber-200/80 bg-amber-50/40'
-              }`}
-            >
-              <div className="flex items-center gap-1">
-                <span className="font-bold text-slate-800">
+            <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+              <div className="flex items-center">
+                <span className="font-medium text-stone-700">
                   あがり牌：
-                  {hand.winTile !== null ? getTileName(hand.winTile.tile) : '未選択'}
+                  <strong className="font-semibold text-stone-900">
+                    {hand.winTile !== null ? getTileName(hand.winTile.tile) : '未選択'}
+                  </strong>
                 </span>
                 <HelpTip
                   title="あがり牌とは？"
@@ -549,7 +567,7 @@ export function HandReviewStep({
                     onClick={() =>
                       onChangeHand({ ...hand, winTileUncertain: false })
                     }
-                    className="min-h-8 rounded-lg bg-amber-600 px-2.5 text-[11px] font-bold text-white"
+                    className="min-h-8 rounded-lg bg-amber-600 px-2.5 text-xs font-semibold text-white transition-colors duration-150 hover:bg-amber-700"
                   >
                     この牌で確定
                   </button>
@@ -558,13 +576,14 @@ export function HandReviewStep({
                   <button
                     type="button"
                     onClick={() => setSelectWinMode((prev) => !prev)}
-                    className={`min-h-8 rounded-lg px-2.5 text-[11px] font-bold transition ${
+                    className={cn(
+                      'min-h-8 rounded-lg px-2.5 text-xs font-semibold transition-colors duration-150',
                       selectWinMode
-                        ? 'bg-amber-600 text-white'
-                        : 'border border-amber-300 bg-white text-amber-900'
-                    }`}
+                        ? 'bg-stone-900 text-white'
+                        : 'border border-stone-300 bg-white text-stone-700 hover:bg-stone-50',
+                    )}
                   >
-                    {selectWinMode ? 'キャンセル' : '手牌から 1 タップ変更'}
+                    {selectWinMode ? 'キャンセル' : 'あがり牌を変更'}
                   </button>
                 )}
               </div>
@@ -574,11 +593,11 @@ export function HandReviewStep({
       </section>
 
       {/* 鳴き・カン（副露）セクション */}
-      <section className="rounded-3xl border border-slate-200 bg-white p-4 shadow-sm">
-        <div className="mb-3 flex items-center justify-between gap-2">
+      <section className="rounded-xl border border-stone-200 bg-white p-3.5 shadow-xs">
+        <div className="flex items-center justify-between gap-2">
           <div className="flex items-center">
-            <h3 className="text-sm font-bold text-slate-900">
-              鳴き・カン（{hand.melds.length} 組）
+            <h3 className="text-sm font-semibold text-stone-900 tabular-nums">
+              鳴き・カン（{hand.melds.length}組）
             </h3>
             <HelpTip
               title="鳴き（副露）・カン"
@@ -588,66 +607,76 @@ export function HandReviewStep({
           {hand.melds.length < 4 && (
             <button
               type="button"
+              aria-expanded={showAddMeldChoice}
               onClick={() => setShowAddMeldChoice((prev) => !prev)}
-              className="min-h-9 rounded-xl border border-slate-300 bg-slate-50 px-3 text-xs font-bold text-slate-700"
+              className="min-h-8 rounded-lg border border-stone-300 bg-white px-2.5 text-xs font-semibold text-stone-700 transition-colors duration-150 hover:bg-stone-50"
             >
-              ＋ 鳴きを追加
+              {showAddMeldChoice ? '閉じる' : '＋ 鳴きを追加'}
             </button>
           )}
         </div>
 
         {showAddMeldChoice && (
-          <div className="mb-3 grid grid-cols-2 gap-2 rounded-2xl bg-slate-50 p-2.5">
-            {(['pon', 'chi', 'minkan', 'ankan'] as const).map((type) => (
-              <button
-                key={type}
-                type="button"
-                onClick={() => {
-                  setShowAddMeldChoice(false);
-                  setPickerTarget({ kind: 'add_meld_base', meldType: type });
-                }}
-                className="min-h-10 rounded-xl border border-slate-200 bg-white px-2 text-xs font-bold text-slate-800 hover:border-emerald-500"
-              >
-                {MELD_LABEL[type]}
-              </button>
-            ))}
+          <div className="mt-3 grid grid-cols-2 gap-2 border-t border-stone-100 pt-3">
+            {(['pon', 'chi', 'minkan', 'ankan'] as const).map((type) => {
+              const disabledInSanma = playerCount === 3 && type === 'chi';
+              return (
+                <button
+                  key={type}
+                  type="button"
+                  disabled={disabledInSanma}
+                  onClick={() => {
+                    setShowAddMeldChoice(false);
+                    setPickerTarget({ kind: 'add_meld_base', meldType: type });
+                  }}
+                  className={cn(
+                    'min-h-10 rounded-lg border px-2.5 text-xs font-semibold transition-colors duration-150',
+                    disabledInSanma
+                      ? 'cursor-not-allowed border-stone-100 bg-stone-50 text-stone-300'
+                      : 'border-stone-200 bg-stone-50 text-stone-800 hover:border-emerald-800 hover:bg-white',
+                  )}
+                >
+                  {disabledInSanma ? 'チー（三麻なし）' : MELD_LABEL[type]}
+                </button>
+              );
+            })}
           </div>
         )}
 
         {hand.melds.length === 0 ? (
-          <p className="text-xs text-slate-500">
-            鳴き・カンはありません（門前）。必要な場合のみ「＋ 鳴きを追加」を押してください。
+          <p className="mt-2 text-xs text-stone-500">
+            鳴き・カンはありません（門前）。
           </p>
         ) : (
-          <div className="space-y-2.5">
+          <div className="mt-3 divide-y divide-stone-200 border-t border-stone-200">
             {hand.melds.map((meld) => {
               const menuOpen = activeMeldMenuId === meld.id;
               return (
                 <div
                   key={meld.id}
-                  className={`rounded-2xl border p-3 ${
-                    meld.ambiguous
-                      ? 'border-amber-400 bg-amber-50/70'
-                      : 'border-slate-200 bg-slate-50/70'
-                  }`}
+                  className={cn(
+                    'py-3 first:pt-3 last:pb-0',
+                    meld.ambiguous && '-mx-3.5 bg-amber-50/60 px-3.5',
+                  )}
                 >
                   <div className="mb-2 flex items-center justify-between gap-2">
-                    <span className="text-xs font-bold text-slate-800">
+                    <span className="text-xs font-semibold text-stone-800">
                       {MELD_LABEL[meld.type]}
                       {meld.ambiguous && (
-                        <span className="ml-1.5 rounded bg-amber-500 px-1.5 py-0.5 text-[10px] text-white">
+                        <span className="ml-1.5 rounded bg-amber-600 px-1.5 py-0.5 text-[10px] font-semibold text-white">
                           要確認
                         </span>
                       )}
                     </span>
                     <button
                       type="button"
+                      aria-expanded={menuOpen}
                       onClick={() =>
                         setActiveMeldMenuId(menuOpen ? null : meld.id)
                       }
-                      className="min-h-8 rounded-lg border border-slate-300 bg-white px-2.5 text-xs font-bold text-slate-700"
+                      className="min-h-8 rounded-lg border border-stone-300 bg-white px-2.5 text-xs font-semibold text-stone-700 transition-colors duration-150 hover:bg-stone-50"
                     >
-                      {menuOpen ? '閉じる' : '種類を確認・変更'}
+                      {menuOpen ? '閉じる' : '種類を変更'}
                     </button>
                   </div>
 
@@ -676,39 +705,45 @@ export function HandReviewStep({
 
                   {/* 4 択リカバリーメニュー（SPEC v1.1 §3.2 AMBIGUOUS_MELD 準拠） */}
                   {menuOpen && (
-                    <div className="mt-3 grid grid-cols-2 gap-2 border-t border-slate-200 pt-2.5">
+                    <div className="mt-3 grid grid-cols-2 gap-1.5 border-t border-stone-200 pt-2.5">
                       <button
                         type="button"
                         onClick={() => handleUpdateMeldAction(meld.id, 'pon')}
-                        className="min-h-10 rounded-xl border border-emerald-200 bg-white text-xs font-bold text-slate-800"
+                        className="min-h-9 rounded-lg border border-stone-300 bg-white text-xs font-semibold text-stone-800 transition-colors duration-150 hover:bg-stone-50"
                       >
                         ポン（3枚同種）
                       </button>
                       <button
                         type="button"
+                        disabled={playerCount === 3}
                         onClick={() => handleUpdateMeldAction(meld.id, 'chi')}
-                        className="min-h-10 rounded-xl border border-emerald-200 bg-white text-xs font-bold text-slate-800"
+                        className={cn(
+                          'min-h-9 rounded-lg border text-xs font-semibold transition-colors duration-150',
+                          playerCount === 3
+                            ? 'cursor-not-allowed border-stone-100 bg-stone-50 text-stone-300'
+                            : 'border-stone-300 bg-white text-stone-800 hover:bg-stone-50',
+                        )}
                       >
-                        チー（3枚連番）
+                        {playerCount === 3 ? 'チー（三麻なし）' : 'チー（3枚連番）'}
                       </button>
                       <button
                         type="button"
                         onClick={() => handleUpdateMeldAction(meld.id, 'minkan')}
-                        className="min-h-10 rounded-xl border border-emerald-200 bg-white text-xs font-bold text-slate-800"
+                        className="min-h-9 rounded-lg border border-stone-300 bg-white text-xs font-semibold text-stone-800 transition-colors duration-150 hover:bg-stone-50"
                       >
                         明槓（カン4枚）
                       </button>
                       <button
                         type="button"
                         onClick={() => handleUpdateMeldAction(meld.id, 'ankan')}
-                        className="min-h-10 rounded-xl border border-emerald-200 bg-white text-xs font-bold text-slate-800"
+                        className="min-h-9 rounded-lg border border-stone-300 bg-white text-xs font-semibold text-stone-800 transition-colors duration-150 hover:bg-stone-50"
                       >
                         暗槓（門前カン4枚）
                       </button>
                       <button
                         type="button"
                         onClick={() => handleUpdateMeldAction(meld.id, 'unmeld')}
-                        className="col-span-2 min-h-10 rounded-xl border border-red-200 bg-red-50 text-xs font-bold text-red-700"
+                        className="col-span-2 min-h-9 rounded-lg border border-red-200 bg-red-50 text-xs font-semibold text-red-700 transition-colors duration-150 hover:bg-red-100"
                       >
                         鳴いていない（門前の手牌に戻す）
                       </button>
@@ -721,34 +756,44 @@ export function HandReviewStep({
         )}
       </section>
 
-      {/* 下部アクションボタン */}
-      <div className="flex gap-2.5 pt-1">
-        <button
-          type="button"
-          onClick={onRetake}
-          className={`min-h-12 rounded-2xl border px-4 text-sm font-bold ${
-            hasCountMismatch
-              ? 'border-red-300 bg-red-50 text-red-800'
-              : 'border-slate-300 bg-white text-slate-700'
-          }`}
-        >
-          撮り直す
-        </button>
-        <button
-          type="button"
-          onClick={onProceed}
-          disabled={!canProceed}
-          className="flex-1 min-h-12 rounded-2xl bg-emerald-700 px-4 text-base font-bold text-white shadow transition hover:bg-emerald-800 active:scale-[0.98] disabled:cursor-not-allowed disabled:bg-slate-300 disabled:text-slate-500"
-        >
-          次へ（あがり方の入力）
-        </button>
+      {/* 親指が届く固定ボトムアクションバー */}
+      <div className="safe-bottom fixed inset-x-0 bottom-0 z-30 border-t border-stone-200 bg-white">
+        <div className="mx-auto max-w-md px-4 pt-2.5 pb-3">
+          {!canProceed && (
+            <p
+              id={proceedHintId}
+              className="mb-2 text-center text-xs font-medium text-stone-500 tabular-nums"
+            >
+              {hasAnySanmaViolation
+                ? '三人打ちで使えない牌またはチーを修正すると次へ進めます'
+                : `手牌＋あがり牌を ${expectedClosedAndWin} 枚（現在 ${closedAndWin} 枚）に揃えると次へ進めます`}
+            </p>
+          )}
+          <div className="flex gap-2">
+            <button
+              type="button"
+              onClick={onRetake}
+              className={cn(
+                'min-h-12 rounded-lg border px-4 text-sm font-semibold transition-colors duration-150',
+                hasCountMismatch
+                  ? 'border-red-300 bg-red-50 text-red-800 hover:bg-red-100'
+                  : 'border-stone-300 bg-white text-stone-700 hover:bg-stone-50',
+              )}
+            >
+              撮り直す
+            </button>
+            <button
+              type="button"
+              onClick={onProceed}
+              disabled={!canProceed}
+              aria-describedby={!canProceed ? proceedHintId : undefined}
+              className="min-h-12 flex-1 rounded-lg bg-emerald-800 px-4 text-sm font-semibold text-white transition-colors duration-150 hover:bg-emerald-900 disabled:cursor-not-allowed disabled:bg-stone-200 disabled:text-stone-500"
+            >
+              次へ（あがり方の入力）
+            </button>
+          </div>
+        </div>
       </div>
-
-      {!canProceed && (
-        <p className="text-center text-xs font-medium text-slate-500">
-          門前＋あがり牌を {expectedClosedAndWin} 枚（現在 {closedAndWin} 枚）に揃えると次へ進めます
-        </p>
-      )}
 
       {/* 下部ボトムシート牌ピッカー（追加時は連続入力モード） */}
       <TilePickerSheet
@@ -782,7 +827,6 @@ function buildMeldFromSeed(type: MeldType, seed: TileCode): EditableMeld {
     const rawNum = Number(seed.charAt(0));
     const num = rawNum === 0 ? 5 : rawNum;
     if (suit === 'z') {
-      // 字牌は順子にできないためポン相当の 3 枚で安全生成
       return {
         id,
         type: 'pon',
@@ -810,48 +854,87 @@ function buildMeldFromSeed(type: MeldType, seed: TileCode): EditableMeld {
     };
   }
 
-  const count = type === 'pon' ? 3 : 4;
-  const tiles: EditableTile[] = [];
-  for (let i = 0; i < count; i++) {
-    tiles.push(
-      createEditableTile(seed, {
-        isRotated: type !== 'ankan' && i === 0,
-        rawLabel: type === 'ankan' && (i === 0 || i === 3) ? 'back' : seed,
-      }),
-    );
+  if (type === 'minkan' || type === 'kakan') {
+    return {
+      id,
+      type,
+      ambiguous: false,
+      tiles: [
+        createEditableTile(seed, { isRotated: true }),
+        createEditableTile(seed),
+        createEditableTile(seed),
+        createEditableTile(seed),
+      ],
+    };
   }
+
+  if (type === 'ankan') {
+    return {
+      id,
+      type: 'ankan',
+      ambiguous: false,
+      tiles: [
+        createEditableTile(seed, { rawLabel: 'back' }),
+        createEditableTile(seed),
+        createEditableTile(seed),
+        createEditableTile(seed, { rawLabel: 'back' }),
+      ],
+    };
+  }
+
   return {
     id,
-    type,
+    type: 'pon',
     ambiguous: false,
-    tiles,
+    tiles: [
+      createEditableTile(seed, { isRotated: true }),
+      createEditableTile(seed),
+      createEditableTile(seed),
+    ],
   };
 }
 
 function adjustMeldTilesForType(
   current: readonly EditableTile[],
-  nextType: MeldType,
-  baseTile: TileCode,
-): EditableTile[] {
-  const desiredCount = nextType === 'pon' || nextType === 'chi' ? 3 : 4;
-  if (nextType === 'chi') {
-    const built = buildMeldFromSeed('chi', baseTile);
-    return [...built.tiles];
+  type: MeldType,
+  seed: TileCode,
+): readonly EditableTile[] {
+  if (type === 'minkan' || type === 'kakan') {
+    const base: EditableTile[] = current.slice(0, 4).map((t, idx) => ({
+      ...t,
+      rawLabel: t.tile,
+      isRotated: idx === 0,
+    }));
+    while (base.length < 4) {
+      base.push(createEditableTile(seed));
+    }
+    return base;
   }
-  const result: EditableTile[] = [];
-  for (let i = 0; i < desiredCount; i++) {
-    const existing = current[i];
-    const tileCode = nextType === 'pon' || nextType === 'minkan' || nextType === 'ankan' || nextType === 'kakan'
-      ? baseTile
-      : (existing?.tile ?? baseTile);
-    result.push(
-      createEditableTile(tileCode, {
-        id: existing?.id,
-        isRotated: nextType !== 'ankan' && i === 0,
-        rawLabel: nextType === 'ankan' && (i === 0 || i === 3) ? 'back' : tileCode,
-        isLowConfidence: false,
-      }),
-    );
+
+  if (type === 'ankan') {
+    const base: EditableTile[] = current.slice(0, 4).map((t, idx) => ({
+      ...t,
+      isRotated: false,
+      rawLabel: idx === 0 || idx === 3 ? ('back' as const) : t.tile,
+    }));
+    while (base.length < 4) {
+      base.push(
+        createEditableTile(seed, {
+          rawLabel: base.length === 3 ? 'back' : seed,
+        }),
+      );
+    }
+    return base;
   }
-  return result;
+
+  // pon / chi は 3 枚構成に揃える
+  const base: EditableTile[] = current.slice(0, 3).map((t, idx) => ({
+    ...t,
+    rawLabel: t.tile,
+    isRotated: idx === 0,
+  }));
+  while (base.length < 3) {
+    base.push(createEditableTile(seed));
+  }
+  return base;
 }

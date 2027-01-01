@@ -5,5 +5,40 @@
   body {
     overflow-x: hidden;
     -webkit-tap-highlight-color: transparent;
+    background-color: #f5f5f4;
+    color: #1c1917;
   }
+
+  button,
+  [role="button"],
+  [role="tab"],
+  a,
+  input,
+  select {
+    touch-action: manipulation;
+  }
+
+  :where(button, a, input, select, textarea, [tabindex]):focus-visible {
+    outline: 2px solid #047857;
+    outline-offset: 2px;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+      scroll-behavior: auto !important;
+    }
+  }
+}
+
+.safe-top {
+  padding-top: env(safe-area-inset-top, 0px);
+}
+
+.safe-bottom {
+  padding-bottom: env(safe-area-inset-bottom, 0px);
 }

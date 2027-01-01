@@ -61,17 +61,8 @@ export default defineConfig({
         globIgnores: ['**/*.wasm', '**/*.onnx'],
         navigateFallback: 'index.html',
         navigateFallbackDenylist: [/^\/models\/.*\.onnx$/],
+        // ONNX モデル本体は versions.json の modelVersion 連動 Cache API（modelCacheAdapter）で一元管理し二重保存を防ぐ
         runtimeCaching: [
-          {
-            urlPattern: /\/models\/.*\.onnx$/i,
-            handler: 'CacheFirst',
-            options: {
-              cacheName: 'mahjong-onnx-runtime-models',
-              expiration: {
-                maxEntries: 4,
-              },
-            },
-          },
           {
             urlPattern: /\.wasm$/i,
             handler: 'CacheFirst',

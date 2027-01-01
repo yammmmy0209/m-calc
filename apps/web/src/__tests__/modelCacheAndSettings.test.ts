@@ -8,6 +8,7 @@ import {
 import { MODEL_VERSIONS } from '@mahjong/model-assets';
 import { describe, expect, it } from 'vitest';
 import {
+  clearAllModelCaches,
   prefetchModelAssetsInBackground,
   pruneOutdatedModelCaches,
   type ModelCacheState,
@@ -70,8 +71,9 @@ function createMemoryCacheStorage(): CacheStorage {
 describe('M4 バックグラウンドモデルキャッシュ＆詳細ローカルルール設定', () => {
   it('modelVersion 連動で古いキャッシュを整理し、モデル配置時は進捗付きで Cache API へ保存する', async () => {
     const cacheStorage = createMemoryCacheStorage();
-    // 古いバージョンのキャッシュを作成しておく
+    // 古いバージョンのキャッシュと旧 Workbox 重複キャッシュを作成しておく
     await cacheStorage.open('mahjong-onnx-models-0.0.1-old');
+    await cacheStorage.open('mahjong-onnx-runtime-models');
 
     const progressLog: ModelCacheState[] = [];
     const targetFilename = MODEL_VERSIONS.variants.fp32.filename;
@@ -145,6 +147,12 @@ describe('M4 バックグラウンドモデルキャッシュ＆詳細ローカ�
     // 別バージョン指定で pruneOutdatedModelCaches が旧キャッシュを削除できること
     const removed = await pruneOutdatedModelCaches('2.0.0-next', cacheStorage);
     expect(removed).toContain(getModelCacheName(MODEL_VERSIONS.modelVersion));
+
+    // clearAllModelCaches が現行キャッシュおよび旧 Workbox キャッシュを一括削除できること
+    await cacheStorage.open(getModelCacheName(MODEL_VERSIONS.modelVersion));
+    await cacheStorage.open('mahjong-onnx-runtime-models');
+    await clearAllModelCaches(cacheStorage);
+    expect(await cacheStorage.keys()).toEqual([]);
   });
 
   it('manifest.json が modelsReady=false の場合は 404 を起こさず安全に standby を返す', async () => {
@@ -245,10 +253,12 @@ describe('M4 バックグラウンドモデルキャッシュ＆詳細ローカ�
       expect(fu2Res.result.payment.ronPay).toBe(2000);
     }
 
-    // プリセットに標準・フリー雀荘が含まれること
+    // プリセットに標準・フリー雀荘・標準三麻（1本場200点）が含まれること
     const presetIds = SETTINGS_RULE_PRESETS.map((p) => p.id);
     expect(presetIds).toContain('standard4p');
     expect(presetIds).toContain('freeJanso4p');
+    const standard3p = SETTINGS_RULE_PRESETS.find((p) => p.id === 'standard3p');
+    expect(standard3p?.config.honbaPoints).toBe(200);
   });
 
   it('storageAdapter が全 RuleConfig 項目を localStorage へ永続保存・復元できる', () => {

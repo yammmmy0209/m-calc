@@ -365,4 +365,92 @@ describe('OnnxWebTileDetector 前処理・モックセッション・vision-core
     expect(createTileDetector('normal_closed', 'mock').mode).toBe('mock');
     expect(createTileDetector('normal_closed', 'onnx').mode).toBe('onnx');
   });
+
+  it('Worker 実行時に postprocessOptions を転送し、float16 再試行中の例外でも二重 dispose しない', async () => {
+    const prevWorker = globalThis.Worker;
+    let postedRequest: Record<string, unknown> | null = null;
+    let transferredCount = 0;
+
+    class FakeWorker {
+      onmessage: ((event: MessageEvent) => void) | null = null;
+      onerror: ((event: ErrorEvent) => void) | null = null;
+      postMessage(msg: Record<string, unknown>, transfer?: Transferable[]) {
+        postedRequest = msg;
+        transferredCount = transfer?.length ?? 0;
+        const id = msg['id'] as number;
+        if (msg['type'] === 'dispose') {
+          this.onmessage?.({ data: { type: 'dispose_ok', id } } as MessageEvent);
+          return;
+        }
+        this.onmessage?.({
+          data: {
+            type: 'infer_ok',
+            id,
+            detections: [],
+            backend: 'webgpu',
+            inferenceTimeMs: 12,
+          },
+        } as MessageEvent);
+      }
+      terminate() {}
+    }
+
+    Object.defineProperty(globalThis, 'Worker', {
+      configurable: true,
+      value: FakeWorker,
+    });
+
+    try {
+      const workerDetector = new OnnxWebTileDetector({
+        useWorker: true,
+        postprocessOptions: {
+          confidenceThreshold: 0.42,
+          crossClassIouThreshold: 0.68,
+        },
+      });
+      const res = await workerDetector.detect(createDummyCapturedImage(160, 90));
+      expect(res.backend).toBe('webgpu');
+      expect(transferredCount).toBe(1);
+      expect(postedRequest?.['postprocessOptions']).toEqual({
+        confidenceThreshold: 0.42,
+        crossClassIouThreshold: 0.68,
+      });
+      await workerDetector.dispose();
+    } finally {
+      Object.defineProperty(globalThis, 'Worker', {
+        configurable: true,
+        value: prevWorker,
+      });
+    }
+
+    // float16 フォールバック時に createTensor('float16', ...) が例外を投げても float32 Tensor が二重 dispose されないこと
+    const f32Dispose = vi.fn();
+    const retryDetector = new OnnxWebTileDetector({
+      useWorker: false,
+      checkWebGpuSupport: async () => false,
+      fetchModelBytes: async () => new Uint8Array(128),
+      runtimeAdapter: {
+        async createSession() {
+          return {
+            inputNames: ['images'],
+            outputNames: ['output0'],
+            async run() {
+              throw new Error('Expected float16 tensor input');
+            },
+          };
+        },
+        createTensor(type, data, dims) {
+          if (type === 'float16') {
+            throw new Error('float16 allocation failed');
+          }
+          return { type, data, dims, dispose: f32Dispose };
+        },
+      },
+    });
+
+    await expect(
+      retryDetector.detect(createDummyCapturedImage(64, 64)),
+    ).rejects.toBeInstanceOf(DetectorError);
+    expect(f32Dispose).toHaveBeenCalledTimes(1);
+  });
 });

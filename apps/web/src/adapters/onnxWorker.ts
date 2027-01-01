@@ -8,6 +8,7 @@ import {
   parseYoloOutput,
   type LetterboxTransform,
   type TileDetection,
+  type YoloPostprocessOptions,
 } from '@mahjong/vision-core';
 import {
   float16ToFloat32Array,
@@ -31,6 +32,7 @@ export type OnnxWorkerRequest =
       readonly dims: readonly [1, 3, number, number];
       readonly transform: LetterboxTransform;
       readonly imageAspectRatio: number;
+      readonly postprocessOptions?: YoloPostprocessOptions;
     }
   | {
       readonly type: 'dispose';
@@ -106,14 +108,18 @@ async function fetchModelBytes(
   modelVersion: string,
 ): Promise<Uint8Array> {
   let response: Response | undefined;
+  let cache: Cache | null = null;
+  let hitCache = false;
 
   // Cache API に事前キャッシュ済みのモデルがあればオフラインでも即時取得する
   if (typeof caches !== 'undefined') {
     try {
-      const cache = await caches.open(getModelCacheName(modelVersion));
+      cache = await caches.open(getModelCacheName(modelVersion));
       response = await cache.match(url);
+      hitCache = response !== undefined;
     } catch {
       // Cache API 利用不可時は通常 fetch へフォールバック
+      cache = null;
     }
   }
 
@@ -139,6 +145,24 @@ async function fetchModelBytes(
   // HTML タグ（'<'）で始まる場合は SPA フォールバックとみなす
   if (head[0] === 0x3c) {
     throw new Error(`MODEL_NOT_FOUND:HTML_BODY:${url}`);
+  }
+
+  // プリフェッチ完了前の初回オンデマンド取得時も同一バージョンキャッシュへ保存する
+  if (!hitCache && cache !== null) {
+    try {
+      await cache.put(
+        url,
+        new Response(buffer.slice(0), {
+          status: 200,
+          headers: {
+            'content-type': 'application/octet-stream',
+            'content-length': String(buffer.byteLength),
+          },
+        }),
+      );
+    } catch {
+      // キャッシュ書き込み不可環境でも推論自体は継続する
+    }
   }
 
   return new Uint8Array(buffer);
@@ -253,6 +277,7 @@ self.onmessage = async (event: MessageEvent<OnnxWorkerRequest>) => {
           const msg = firstErr instanceof Error ? firstErr.message : '';
           if (msg.toLowerCase().includes('float16')) {
             inputTensor?.dispose();
+            inputTensor = null;
             inputTensor = new ort.Tensor(
               'float16',
               float32ToFloat16Array(inputDataF32),
@@ -286,6 +311,7 @@ self.onmessage = async (event: MessageEvent<OnnxWorkerRequest>) => {
                 iouThreshold: req.versions.postprocess.defaultIouThreshold,
               }
             : {}),
+          ...req.postprocessOptions,
         });
 
         const res: OnnxWorkerResponse = {

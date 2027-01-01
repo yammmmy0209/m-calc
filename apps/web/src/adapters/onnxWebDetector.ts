@@ -130,13 +130,17 @@ export async function fetchModelBytesWithValidation(
   fetchImpl: typeof fetch = fetch,
 ): Promise<Uint8Array> {
   let response: Response | undefined;
+  let cache: Cache | null = null;
+  let hitCache = false;
 
   if (typeof caches !== 'undefined') {
     try {
-      const cache = await caches.open(getModelCacheName(modelVersion));
+      cache = await caches.open(getModelCacheName(modelVersion));
       response = await cache.match(url);
+      hitCache = response !== undefined;
     } catch {
       // Cache API 利用不可時は通常 fetch へフォールバック
+      cache = null;
     }
   }
 
@@ -165,6 +169,23 @@ export async function fetchModelBytesWithValidation(
   const head = new Uint8Array(buffer, 0, Math.min(16, buffer.byteLength));
   if (head[0] === 0x3c) {
     throw createModelNotFoundError(`${url} (HTML body detected)`);
+  }
+
+  if (!hitCache && cache !== null) {
+    try {
+      await cache.put(
+        url,
+        new Response(buffer.slice(0), {
+          status: 200,
+          headers: {
+            'content-type': 'application/octet-stream',
+            'content-length': String(buffer.byteLength),
+          },
+        }),
+      );
+    } catch {
+      // キャッシュ書き込み不可環境でも推論自体は継続する
+    }
   }
 
   return new Uint8Array(buffer);
@@ -335,22 +356,30 @@ export class OnnxWebTileDetector implements WebTileDetector {
       this.versions.preprocess,
     );
 
-    if (this.useWorker) {
-      const copy = new Float32Array(preprocessed.tensorData.length);
-      copy.set(preprocessed.tensorData);
-      const bufferCopy: ArrayBuffer = copy.buffer;
+  if (this.useWorker) {
+      // 前処理で新規生成された専用 ArrayBuffer の場合はコピーせず直接 Transferable 転送する
+      const tensorBuffer: ArrayBuffer =
+        preprocessed.tensorData.byteOffset === 0 &&
+        preprocessed.tensorData.byteLength ===
+          preprocessed.tensorData.buffer.byteLength &&
+        preprocessed.tensorData.buffer instanceof ArrayBuffer
+          ? preprocessed.tensorData.buffer
+          : preprocessed.tensorData.slice().buffer;
       const res = await this.sendWorkerRequest(
         {
           type: 'infer',
           id: this.nextRequestId++,
           modelBaseUrl: this.modelBaseUrl,
           versions: this.versions,
-          tensorBuffer: bufferCopy,
+          tensorBuffer,
           dims: preprocessed.dims,
           transform: preprocessed.transform,
           imageAspectRatio: image.aspectRatio,
+          ...(this.postprocessOptions !== undefined
+            ? { postprocessOptions: this.postprocessOptions }
+            : {}),
         },
-        [bufferCopy],
+        [tensorBuffer],
       );
 
       if (res.type === 'infer_ok') {
@@ -398,6 +427,7 @@ export class OnnxWebTileDetector implements WebTileDetector {
         const msg = firstErr instanceof Error ? firstErr.message : '';
         if (msg.toLowerCase().includes('float16')) {
           inputTensor?.dispose();
+          inputTensor = null;
           inputTensor = runtime.createTensor(
             'float16',
             float32ToFloat16Array(preprocessed.tensorData),

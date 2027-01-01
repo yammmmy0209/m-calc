@@ -49,6 +49,7 @@ export interface PrefetchModelOptions {
 }
 
 const MODEL_CACHE_PREFIX = 'mahjong-onnx-models-';
+const LEGACY_WORKBOX_MODEL_CACHE = 'mahjong-onnx-runtime-models';
 
 function resolveDefaultModelBaseUrl(): string {
   const base =
@@ -103,7 +104,10 @@ export async function pruneOutdatedModelCaches(
   try {
     const keys = await cacheStorage.keys();
     for (const key of keys) {
-      if (key.startsWith(MODEL_CACHE_PREFIX) && key !== activeName) {
+      if (
+        (key.startsWith(MODEL_CACHE_PREFIX) && key !== activeName) ||
+        key === LEGACY_WORKBOX_MODEL_CACHE
+      ) {
         await cacheStorage.delete(key);
         deleted.push(key);
       }
@@ -128,7 +132,10 @@ export async function clearAllModelCaches(
   try {
     const keys = await cacheStorage.keys();
     for (const key of keys) {
-      if (key.startsWith(MODEL_CACHE_PREFIX)) {
+      if (
+        key.startsWith(MODEL_CACHE_PREFIX) ||
+        key === LEGACY_WORKBOX_MODEL_CACHE
+      ) {
         await cacheStorage.delete(key);
       }
     }
@@ -286,11 +293,13 @@ export async function prefetchModelAssetsInBackground(
     }
 
     const totalBytes = Number(res.headers.get('content-length') ?? 0);
-    let bodyBytes: Uint8Array;
+    let modelBlob: Blob;
+    let firstByte: number | undefined;
 
     if (res.body !== null && typeof res.body.getReader === 'function') {
       const reader = res.body.getReader();
-      const chunks: Uint8Array[] = [];
+      // iOS Safari メモリ対策：チャンクを巨大な単一 Uint8Array へ多重コピーせず Blob として保持する
+      const chunks: BlobPart[] = [];
       let received = 0;
 
       while (true) {
@@ -298,8 +307,11 @@ export async function prefetchModelAssetsInBackground(
         if (done) {
           break;
         }
-        if (value !== undefined) {
-          chunks.push(value);
+        if (value !== undefined && value.byteLength > 0) {
+          if (firstByte === undefined) {
+            firstByte = value[0];
+          }
+          chunks.push(value as BlobPart);
           received += value.byteLength;
           const pct =
             totalBytes > 0
@@ -318,24 +330,26 @@ export async function prefetchModelAssetsInBackground(
         }
       }
 
-      bodyBytes = new Uint8Array(received);
-      let offset = 0;
-      for (const chunk of chunks) {
-        bodyBytes.set(chunk, offset);
-        offset += chunk.byteLength;
-      }
+      modelBlob = new Blob(chunks, { type: 'application/octet-stream' });
+      chunks.length = 0;
     } else {
-      bodyBytes = new Uint8Array(await res.arrayBuffer());
+      modelBlob = await res.blob();
+      if (modelBlob.size > 0) {
+        const headBuf = await modelBlob.slice(0, 1).arrayBuffer();
+        firstByte = new Uint8Array(headBuf)[0];
+      }
+    }
+
+    if (modelBlob.size < 64 || firstByte === 0x3c) {
+      throw new Error('Invalid ONNX payload');
     }
 
     if (cache !== null) {
-      const cacheCopy = new Uint8Array(bodyBytes.byteLength);
-      cacheCopy.set(bodyBytes);
-      const cacheable = new Response(cacheCopy.buffer, {
+      const cacheable = new Response(modelBlob, {
         status: 200,
         headers: {
           'content-type': 'application/octet-stream',
-          'content-length': String(bodyBytes.byteLength),
+          'content-length': String(modelBlob.size),
         },
       });
       await cache.put(modelUrl, cacheable);

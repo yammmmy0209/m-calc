@@ -223,7 +223,7 @@ export function RoundContextStep({
               selected={draft.isDealer === false}
               onClick={() => handleSelectDealer(false)}
               title="子"
-              subtitle="南・西・北家"
+              subtitle={rule.playerCount === 3 ? '南・西家' : '南・西・北家'}
             />
           </div>
         </div>

@@ -9,6 +9,7 @@ import { MODEL_VERSIONS } from '@mahjong/model-assets';
 import { describe, expect, it } from 'vitest';
 import {
   clearAllModelCaches,
+  ORT_WASM_CACHE_NAME,
   prefetchModelAssetsInBackground,
   pruneOutdatedModelCaches,
   type ModelCacheState,
@@ -148,11 +149,78 @@ describe('M4 バックグラウンドモデルキャッシュ＆詳細ローカ�
     const removed = await pruneOutdatedModelCaches('2.0.0-next', cacheStorage);
     expect(removed).toContain(getModelCacheName(MODEL_VERSIONS.modelVersion));
 
-    // clearAllModelCaches が現行キャッシュおよび旧 Workbox キャッシュを一括削除できること
+    // clearAllModelCaches が現行キャッシュ・WASMキャッシュ・旧 Workbox キャッシュを一括削除できること
     await cacheStorage.open(getModelCacheName(MODEL_VERSIONS.modelVersion));
     await cacheStorage.open('mahjong-onnx-runtime-models');
+    await cacheStorage.open(ORT_WASM_CACHE_NAME);
     await clearAllModelCaches(cacheStorage);
     expect(await cacheStorage.keys()).toEqual([]);
+  });
+
+  it('初回未推論でもバックグラウンドで ORT WASM バイナリを Workbox 共有キャッシュへ事前保存する', async () => {
+    const cacheStorage = createMemoryCacheStorage();
+    const targetFilename = MODEL_VERSIONS.variants.fp32.filename;
+    const wasmUrl = '/assets/ort-wasm-simd-threaded.jsep-test.wasm';
+    const wasmHeader = new Uint8Array([0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00]);
+    const modelPayload = new Uint8Array(128).fill(7);
+    let wasmFetchCount = 0;
+
+    const mockFetch: typeof fetch = async (input) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      if (url.endsWith('/manifest.json')) {
+        return new Response(
+          JSON.stringify({
+            modelVersion: MODEL_VERSIONS.modelVersion,
+            modelsReady: true,
+            files: [targetFilename],
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } },
+        );
+      }
+      if (url.endsWith(`/${targetFilename}`)) {
+        return new Response(modelPayload, {
+          status: 200,
+          headers: { 'content-type': 'application/octet-stream' },
+        });
+      }
+      if (url === wasmUrl) {
+        wasmFetchCount += 1;
+        return new Response(wasmHeader, {
+          status: 200,
+          headers: { 'content-type': 'application/wasm' },
+        });
+      }
+      return new Response('Not Found', { status: 404 });
+    };
+
+    const first = await prefetchModelAssetsInBackground({
+      detectorMode: 'onnx',
+      modelBaseUrl: '/models',
+      wasmAssetUrl: wasmUrl,
+      cacheStorage,
+      checkWebGpuSupport: async () => false,
+      fetchImpl: mockFetch,
+      isOnline: true,
+    });
+    expect(first.phase).toBe('ready');
+    expect(wasmFetchCount).toBe(1);
+
+    const wasmCache = await cacheStorage.open(ORT_WASM_CACHE_NAME);
+    const cachedWasm = await wasmCache.match(wasmUrl);
+    expect(cachedWasm).toBeDefined();
+
+    // 2 回目（キャッシュ済み）では WASM を再ダウンロードしないこと
+    const second = await prefetchModelAssetsInBackground({
+      detectorMode: 'onnx',
+      modelBaseUrl: '/models',
+      wasmAssetUrl: wasmUrl,
+      cacheStorage,
+      checkWebGpuSupport: async () => false,
+      fetchImpl: mockFetch,
+      isOnline: true,
+    });
+    expect(second.phase).toBe('ready');
+    expect(wasmFetchCount).toBe(1);
   });
 
   it('manifest.json が modelsReady=false の場合は 404 を起こさず安全に standby を返す', async () => {

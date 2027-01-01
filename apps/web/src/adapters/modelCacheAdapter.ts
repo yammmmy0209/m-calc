@@ -2,6 +2,7 @@ import {
   MODEL_VERSIONS,
   type ModelVersionsConfig,
 } from '@mahjong/model-assets';
+import ortJsepWasmUrl from 'onnxruntime-web/ort-wasm-simd-threaded.jsep.wasm?url';
 import type { DetectorMode } from './detectorTypes.js';
 import {
   detectWebGpuSupport,
@@ -46,10 +47,14 @@ export interface PrefetchModelOptions {
   readonly fetchImpl?: typeof fetch;
   readonly cacheStorage?: CacheStorage | null;
   readonly isOnline?: boolean;
+  /** ONNX Runtime Web の WASM バイナリ URL（省略時はバンドル出力 URL） */
+  readonly wasmAssetUrl?: string;
 }
 
 const MODEL_CACHE_PREFIX = 'mahjong-onnx-models-';
 const LEGACY_WORKBOX_MODEL_CACHE = 'mahjong-onnx-runtime-models';
+/** Workbox runtimeCaching（vite.config.ts）と共有する ORT WASM キャッシュ名 */
+export const ORT_WASM_CACHE_NAME = 'mahjong-ort-wasm-assets';
 
 function resolveDefaultModelBaseUrl(): string {
   const base =
@@ -134,13 +139,80 @@ export async function clearAllModelCaches(
     for (const key of keys) {
       if (
         key.startsWith(MODEL_CACHE_PREFIX) ||
-        key === LEGACY_WORKBOX_MODEL_CACHE
+        key === LEGACY_WORKBOX_MODEL_CACHE ||
+        key === ORT_WASM_CACHE_NAME
       ) {
         await cacheStorage.delete(key);
       }
     }
   } catch {
     // 安全に無視
+  }
+}
+
+/**
+ * 初回アクセス後に一度も撮影せずオフラインへ移行しても推論できるよう、
+ * ONNX Runtime Web の WASM アセットを Workbox と同一の Cache API へ事前保存する。
+ */
+async function ensureOrtWasmCached(
+  wasmUrl: string,
+  fetchFn: typeof fetch,
+  cacheStorage: CacheStorage | null,
+  isOnline: boolean,
+): Promise<boolean> {
+  if (cacheStorage === null || wasmUrl.length === 0) {
+    return false;
+  }
+
+  try {
+    if (await cacheStorage.has(ORT_WASM_CACHE_NAME)) {
+      const existingCache = await cacheStorage.open(ORT_WASM_CACHE_NAME);
+      const cachedWasm = await existingCache.match(wasmUrl);
+      if (cachedWasm !== undefined) {
+        return true;
+      }
+    }
+  } catch {
+    return false;
+  }
+
+  if (!isOnline) {
+    return false;
+  }
+
+  try {
+    const res = await fetchFn(wasmUrl);
+    if (!res.ok) {
+      return false;
+    }
+    const contentType = res.headers.get('content-type') ?? '';
+    if (contentType.toLowerCase().includes('text/html')) {
+      return false;
+    }
+    const wasmBlob = await res.blob();
+    if (wasmBlob.size < 8) {
+      return false;
+    }
+    const headBytes = new Uint8Array(await wasmBlob.slice(0, 4).arrayBuffer());
+    // HTML フォールバック（'<' = 0x3c）を除外し、有効なバイナリのみ保存する
+    if (headBytes[0] === 0x3c) {
+      return false;
+    }
+
+    const wasmCache = await cacheStorage.open(ORT_WASM_CACHE_NAME);
+    await wasmCache.put(
+      wasmUrl,
+      new Response(wasmBlob, {
+        status: 200,
+        headers: {
+          'content-type': 'application/wasm',
+          'content-length': String(wasmBlob.size),
+        },
+      }),
+    );
+    return true;
+  } catch {
+    return false;
   }
 }
 
@@ -164,6 +236,7 @@ export async function prefetchModelAssetsInBackground(
         ? caches
         : null;
   const isOnline = options.isOnline ?? getOnlineStatus();
+  const wasmUrl = options.wasmAssetUrl ?? ortJsepWasmUrl;
   const checkWebGpu = options.checkWebGpuSupport ?? detectWebGpuSupport;
 
   const webgpuSupported = await checkWebGpu();
@@ -198,6 +271,7 @@ export async function prefetchModelAssetsInBackground(
       cache = await cacheStorage.open(cacheName);
       const cachedModel = await cache.match(modelUrl);
       if (cachedModel !== undefined) {
+        await ensureOrtWasmCached(wasmUrl, fetchFn, cacheStorage, isOnline);
         return emit({
           phase: 'ready',
           progress: 100,
@@ -354,6 +428,18 @@ export async function prefetchModelAssetsInBackground(
       });
       await cache.put(modelUrl, cacheable);
     }
+
+    emit({
+      phase: 'downloading',
+      progress: 99,
+      cached: false,
+      backend: target.backend,
+      variant: target.variantKey,
+      modelVersion: versions.modelVersion,
+      message: 'AI 推論ランタイムを準備中...',
+      isOnline,
+    });
+    await ensureOrtWasmCached(wasmUrl, fetchFn, cacheStorage, isOnline);
 
     return emit({
       phase: 'ready',

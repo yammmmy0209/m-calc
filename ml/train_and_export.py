@@ -172,9 +172,20 @@ def load_and_normalize_labels(data_yaml_path: Path) -> list[str]:
     return normalized
 
 
-def train_yolo11n(
+def resolve_model_arch(base_model: str) -> tuple[str, str]:
+    """--base-model からファイル名用スラッグ（例: yolo11s）と表示名（例: YOLO11s）を導出する。"""
+    raw_stem = Path(base_model).stem.strip()
+    slug = raw_stem.lower() if raw_stem else "yolo11n"
+    if slug.startswith("mahjong-"):
+        slug = slug[len("mahjong-") :]
+    display = f"YOLO{slug[4:]}" if slug.startswith("yolo") else (raw_stem or "YOLO11n")
+    return slug, display
+
+
+def train_yolo_model(
     data_yaml_path: Path,
     base_model: str,
+    arch_slug: str,
     imgsz: int,
     epochs: int,
     batch: int,
@@ -182,7 +193,7 @@ def train_yolo11n(
     project_dir: Path,
 ) -> Path:
     """
-    YOLO11n をファインチューニングする。
+    YOLO11 モデルをファインチューニングする。
     麻雀牌の鏡文字化を防ぐため左右反転 (fliplr=0.0)・上下反転 (flipud=0.0) を必ず無効化する。
     """
     model = YOLO(base_model)
@@ -194,7 +205,7 @@ def train_yolo11n(
         "fliplr": 0.0,  # 仕様必須: 牌文字・図柄の鏡像反転を禁止
         "flipud": 0.0,  # 仕様必須: 上下反転を禁止
         "project": str(project_dir),
-        "name": "yolo11n-mahjong",
+        "name": f"{arch_slug}-mahjong",
         "exist_ok": True,
     }
     if device:
@@ -227,6 +238,7 @@ def inspect_onnx_io(onnx_path: Path) -> tuple[str, str]:
 
 def export_onnx_variants(
     weights_path: Path,
+    arch_slug: str,
     imgsz: int,
     output_models_dir: Path,
 ) -> tuple[Path, Path, str, str]:
@@ -235,8 +247,8 @@ def export_onnx_variants(
     WebGPU 向け ONNX バリアントも併せて生成する。
     """
     output_models_dir.mkdir(parents=True, exist_ok=True)
-    fp32_dest = output_models_dir / "mahjong-yolo11n-fp32.onnx"
-    fp16_dest = output_models_dir / "mahjong-yolo11n-fp16.onnx"
+    fp32_dest = output_models_dir / f"mahjong-{arch_slug}-fp32.onnx"
+    fp16_dest = output_models_dir / f"mahjong-{arch_slug}-fp16.onnx"
 
     model = YOLO(str(weights_path))
     exported_path = Path(
@@ -271,6 +283,7 @@ def write_model_assets(
     assets_dir: Path,
     labels: list[str],
     model_version: str,
+    base_model_name: str,
     imgsz: int,
     input_tensor_name: str,
     output_tensor_name: str,
@@ -295,7 +308,7 @@ def write_model_assets(
     versions_payload = {
         "schemaVersion": "1.0.0",
         "modelVersion": model_version,
-        "baseModel": "YOLO11n",
+        "baseModel": base_model_name,
         "preprocess": {
             "inputWidth": imgsz,
             "inputHeight": imgsz,
@@ -365,6 +378,7 @@ def main() -> int:
         return 1
 
     labels = load_and_normalize_labels(data_yaml_path)
+    arch_slug, base_model_name = resolve_model_arch(args.base_model)
 
     if args.weights is not None:
         weights_path = args.weights.resolve()
@@ -373,9 +387,10 @@ def main() -> int:
             return 1
         print(f"[INFO] 既存の学習済み重みを使用します: {weights_path}")
     else:
-        weights_path = train_yolo11n(
+        weights_path = train_yolo_model(
             data_yaml_path=data_yaml_path,
             base_model=args.base_model,
+            arch_slug=arch_slug,
             imgsz=args.imgsz,
             epochs=args.epochs,
             batch=args.batch,
@@ -385,6 +400,7 @@ def main() -> int:
 
     fp32_path, fp16_path, input_name, output_name = export_onnx_variants(
         weights_path=weights_path,
+        arch_slug=arch_slug,
         imgsz=args.imgsz,
         output_models_dir=args.output_models_dir,
     )
@@ -393,6 +409,7 @@ def main() -> int:
         assets_dir=args.assets_dir,
         labels=labels,
         model_version=args.model_version,
+        base_model_name=base_model_name,
         imgsz=args.imgsz,
         input_tensor_name=input_name,
         output_tensor_name=output_name,

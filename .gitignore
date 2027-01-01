@@ -1,9 +1,60 @@
+# 依存関係
 node_modules/
+.pnpm-store/
+
+# ビルド成果物・キャッシュ
 .turbo/
 dist/
-coverage/
+build/
+dev-dist/
+.vite/
 *.tsbuildinfo
-.DS_Store
+
+# テスト・カバレッジ
+coverage/
+
+# 環境変数・機密情報（公開設定の .env.production 等は除く）
 .env
 .env.local
-docs/
+.env.*.local
+*.pem
+*.key
+
+# ログ・一時ファイル
+*.log
+npm-debug.log*
+pnpm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+*.tmp
+*.temp
+
+# Python / ML 学習データ・重み・出力
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+ml/datasets/
+ml/runs/
+runs/
+*.pt
+*.pth
+
+# エディタ・IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# OS 生成ファイル
+.DS_Store
+Thumbs.db
+Desktop.ini
+
+# ドキュメント（README 用の images のみ追跡）
+docs/*
+!docs/images/
+
+# エージェント設定
+.agents/

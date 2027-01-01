@@ -30,6 +30,8 @@ export interface YoloPostprocessOptions {
   readonly maxCandidates?: number;
   /** クラス別 NMS の IoU 閾値（既定 0.45） */
   readonly iouThreshold?: number;
+  /** 同一物理牌への異クラス重複検出を抑制する IoU 閾値（既定 0.70） */
+  readonly crossClassIouThreshold?: number;
   /** 最大出力検出数（既定 64） */
   readonly maxDetections?: number;
 }
@@ -195,6 +197,91 @@ export function classWiseNms(
 }
 
 /**
+ * 同一物理牌に対して異クラス（例: 5p と 0p）の高 IoU 重複検出が発生した際、
+ * 最高信頼度の 1 件のみを残し、抑制した異クラス候補を上位候補（candidates）へ統合する純粋関数
+ */
+export function suppressCrossClassDuplicates(
+  detections: readonly TileDetection[],
+  crossClassIouThreshold = 0.7,
+  maxCandidates = 3,
+): TileDetection[] {
+  if (crossClassIouThreshold >= 1 || detections.length <= 1) {
+    return [...detections];
+  }
+
+  const sorted = [...detections].sort((a, b) => b.confidence - a.confidence);
+  const suppressed = new Uint8Array(sorted.length);
+  const cappedMax = Math.max(2, Math.min(5, maxCandidates));
+  const kept: TileDetection[] = [];
+
+  for (let i = 0; i < sorted.length; i++) {
+    if (suppressed[i] === 1) {
+      continue;
+    }
+    const primary = sorted[i];
+    if (primary === undefined) {
+      continue;
+    }
+
+    const candidateMap = new Map<ModelLabel, number>();
+    candidateMap.set(primary.label, primary.confidence);
+    if (primary.candidates !== undefined) {
+      for (const cand of primary.candidates) {
+        const prev = candidateMap.get(cand.label) ?? 0;
+        if (cand.confidence > prev) {
+          candidateMap.set(cand.label, cand.confidence);
+        }
+      }
+    }
+
+    let mergedOther = false;
+    for (let j = i + 1; j < sorted.length; j++) {
+      if (suppressed[j] === 1) {
+        continue;
+      }
+      const other = sorted[j];
+      if (other === undefined) {
+        continue;
+      }
+      if (
+        other.label !== primary.label &&
+        computeIoU(primary.box, other.box) >= crossClassIouThreshold
+      ) {
+        suppressed[j] = 1;
+        mergedOther = true;
+        const prev = candidateMap.get(other.label) ?? 0;
+        if (other.confidence > prev) {
+          candidateMap.set(other.label, other.confidence);
+        }
+        if (other.candidates !== undefined) {
+          for (const cand of other.candidates) {
+            const prevCand = candidateMap.get(cand.label) ?? 0;
+            if (cand.confidence > prevCand) {
+              candidateMap.set(cand.label, cand.confidence);
+            }
+          }
+        }
+      }
+    }
+
+    if (mergedOther) {
+      const mergedCandidates: TileCandidate[] = [...candidateMap.entries()]
+        .map(([label, confidence]) => ({ label, confidence }))
+        .sort((a, b) => b.confidence - a.confidence)
+        .slice(0, cappedMax);
+      kept.push({
+        ...primary,
+        candidates: mergedCandidates,
+      });
+    } else {
+      kept.push(primary);
+    }
+  }
+
+  return kept;
+}
+
+/**
  * YOLO11 生出力テンソル [1, 4 + numClasses, numAnchors] をパースし、
  * レターボックス逆変換・クラス別 NMS・低信頼度時の上位 2〜3 候補保持を行う。
  */
@@ -220,6 +307,7 @@ export function parseYoloOutput(
   const candidateMinScore = options.candidateMinScore ?? 0.05;
   const maxCandidates = Math.max(2, Math.min(5, options.maxCandidates ?? 3));
   const iouThreshold = options.iouThreshold ?? 0.45;
+  const crossClassIouThreshold = options.crossClassIouThreshold ?? 0.7;
   const maxDetections = options.maxDetections ?? 64;
 
   const rawBoxes: RawCandidateBox[] = [];
@@ -315,8 +403,13 @@ export function parseYoloOutput(
     ...(item.candidates !== undefined ? { candidates: item.candidates } : {}),
   }));
 
-  const afterNms = classWiseNms(preNms, iouThreshold, maxDetections);
-  return afterNms.map((det, idx) => ({
+  const afterClassNms = classWiseNms(preNms, iouThreshold, maxDetections * 2);
+  const afterCrossNms = suppressCrossClassDuplicates(
+    afterClassNms,
+    crossClassIouThreshold,
+    maxCandidates,
+  ).slice(0, maxDetections);
+  return afterCrossNms.map((det, idx) => ({
     ...det,
     id: `det-${idx}`,
   }));

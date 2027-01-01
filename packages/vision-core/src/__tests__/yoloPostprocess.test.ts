@@ -114,4 +114,49 @@ describe('yoloPostprocess', () => {
     expect(low?.candidates).toHaveLength(3);
     expect(low?.candidates?.map((c) => c.label)).toEqual(['5p', '0p', '6p']);
   });
+
+  it('同一物理牌に対する異クラス高 IoU 重複検出（例: 5p と 0p）を 1 枚に統合し副候補へマージする', () => {
+    const numAnchors = 100;
+    const rows = 4 + NUM_CLASSES;
+    const tensor = new Float32Array(rows * numAnchors);
+    const transform = computeLetterboxTransform(1280, 720, 640, 640);
+
+    const setAnchor = (
+      anchorIdx: number,
+      cx: number,
+      cy: number,
+      w: number,
+      h: number,
+      scores: Readonly<Record<string, number>>,
+    ) => {
+      tensor[0 * numAnchors + anchorIdx] = cx;
+      tensor[1 * numAnchors + anchorIdx] = cy;
+      tensor[2 * numAnchors + anchorIdx] = w;
+      tensor[3 * numAnchors + anchorIdx] = h;
+      for (const [label, score] of Object.entries(scores)) {
+        const classId = getClassIdByLabel(label as never);
+        tensor[(4 + classId) * numAnchors + anchorIdx] = score;
+      }
+    };
+
+    // ほぼ同じ位置（IoU > 0.9）の隣接アンカーがそれぞれ 5p と 0p をトップ出力したケース
+    setAnchor(5, 200, 320, 44, 64, { '5p': 0.56, '0p': 0.41 });
+    setAnchor(6, 201, 321, 44, 64, { '0p': 0.51, '5p': 0.44 });
+    // 隣に並んだ別の牌（IoU = 0）は抑制されないこと
+    setAnchor(20, 260, 320, 44, 64, { '6p': 0.89 });
+
+    const detections = parseYoloOutput(tensor, transform, {
+      numAnchors,
+      confidenceThreshold: 0.35,
+      lowConfidenceThreshold: 0.65,
+      iouThreshold: 0.45,
+      crossClassIouThreshold: 0.7,
+    });
+
+    expect(detections).toHaveLength(2);
+    expect(detections.map((d) => d.label)).toEqual(['6p', '5p']);
+    const merged = detections.find((d) => d.label === '5p');
+    expect(merged?.candidates?.map((c) => c.label)).toEqual(['5p', '0p']);
+    expect(merged?.candidates?.[1]?.confidence).toBeCloseTo(0.51, 4);
+  });
 });

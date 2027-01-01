@@ -17,6 +17,7 @@ export {
   computeIoU,
   computeLetterboxTransform,
   parseYoloOutput,
+  suppressCrossClassDuplicates,
   unletterboxToNormalizedBox,
   type LetterboxTransform,
   type YoloPostprocessOptions,

@@ -140,6 +140,7 @@ export const RULE_PRESETS: Readonly<Record<'standard4p' | 'mLeague4p' | 'standar
     ...DEFAULT_RULE_CONFIG,
     playerCount: 3,
     sanmaTsumoLoss: true,
+    honbaPoints: 200,
   },
 };
 

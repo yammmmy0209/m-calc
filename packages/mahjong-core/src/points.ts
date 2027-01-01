@@ -168,13 +168,14 @@ export function calculatePayments(
   const honba = context.honba ?? 0;
   const riichiSticks = context.riichiSticks ?? 0;
   const riichiBonus = riichiSticks * 1000;
-  const honbaPerPayer = rule.playerCount === 3 ? rule.honbaPoints / 2 : rule.honbaPoints / 3;
+  // 四麻の本場は常に 300 点（ツモ各家 100 点×3）、三麻は設定値（300 点または 200 点）を使用
+  const ronHonbaUnit = rule.playerCount === 3 ? rule.honbaPoints : 300;
 
-  // ロン和了（四麻・三麻共通）
+  // ロン和了
   if (context.winType === 'ron') {
     const baseWinPoints = ceil100(base.basePoints * (context.isDealer ? 6 : 4));
-    const honbaBonus = honba * rule.honbaPoints;
-    const ronPay = baseWinPoints + honbaBonus + 0;
+    const honbaBonus = honba * ronHonbaUnit;
+    const ronPay = baseWinPoints + honbaBonus;
     const totalPoints = ronPay + riichiBonus;
     const declarationText =
       honba > 0
@@ -194,9 +195,18 @@ export function calculatePayments(
     };
   }
 
-  // ツモ和了
-  const nonDealerPayerCount = rule.playerCount === 4 ? (context.isDealer ? 3 : 2) : context.isDealer ? 2 : 1;
-  const honbaBonus = honba * rule.honbaPoints;
+  // ツモ和了（すべての支払いを 100 点単位に保つ）
+  // - 四麻: 各家 100 点/本場（×3人 = 300 点）
+  // - 三麻（本場 200 点、または本場 300 点・ツモ損あり）: 四麻と同じく各家 100 点/本場（×2人 = 200 点）
+  // - 三麻（本場 300 点・ツモ損なし）: 北家分を上乗せし 100 点単位へ切り上げて各家 200 点/本場（×2人 = 400 点）
+  const tsumoHonbaPerPayer =
+    rule.playerCount === 3 && !rule.sanmaTsumoLoss
+      ? ceil100(rule.honbaPoints / 2)
+      : 100;
+  const totalTsumoPayers = rule.playerCount - 1;
+  const nonDealerPayerCount =
+    rule.playerCount === 4 ? (context.isDealer ? 3 : 2) : context.isDealer ? 2 : 1;
+  const honbaBonus = honba * tsumoHonbaPerPayer * totalTsumoPayers;
 
   if (context.isDealer) {
     // 親ツモ
@@ -204,7 +214,7 @@ export function calculatePayments(
       rule.playerCount === 3 && !rule.sanmaTsumoLoss
         ? ceil100(base.basePoints * 3)
         : ceil100(base.basePoints * 2);
-    const nonDealerPay = baseEach + honba * honbaPerPayer;
+    const nonDealerPay = baseEach + honba * tsumoHonbaPerPayer;
     const baseWinPoints = baseEach * nonDealerPayerCount;
     const totalPoints = baseWinPoints + honbaBonus + riichiBonus;
     const declarationText =
@@ -238,8 +248,8 @@ export function calculatePayments(
     baseNonDealerPay = ceil100(base.basePoints);
   }
 
-  const dealerPay = baseDealerPay + honba * honbaPerPayer;
-  const nonDealerPay = baseNonDealerPay + honba * honbaPerPayer;
+  const dealerPay = baseDealerPay + honba * tsumoHonbaPerPayer;
+  const nonDealerPay = baseNonDealerPay + honba * tsumoHonbaPerPayer;
   const baseWinPoints = baseDealerPay + baseNonDealerPay * nonDealerPayerCount;
   const totalPoints = baseWinPoints + honbaBonus + riichiBonus;
   const declarationText =

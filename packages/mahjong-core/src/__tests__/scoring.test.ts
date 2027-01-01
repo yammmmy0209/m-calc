@@ -178,7 +178,7 @@ describe('高点法・切り上げ満貫・四麻/三麻配分', () => {
     }
   });
 
-  it('三麻のツモ損あり vs ツモ損なし（折半）と本場 200 点が正しい', () => {
+  it('三麻のツモ損あり vs ツモ損なし（折半）と本場（200点 / 300点）がすべて 100 点単位で計算される', () => {
     // 満貫（5翻: リーチ(1) + 平和(1) + ツモ(1) + 北抜き(2)）
     const sanmaHand: HandInput = {
       closedTiles: ['1p', '2p', '3p', '4p', '5p', '6p', '2s', '3s', '4s', '6s', '7s', '9p', '9p'],
@@ -187,7 +187,7 @@ describe('高点法・切り上げ満貫・四麻/三麻配分', () => {
       kitaCount: 2,
     };
 
-    // 子ツモ・ツモ損あり（本場 300）
+    // 子ツモ・ツモ損あり（本場 300 設定時も各家 +100 点で 50 点端数が出ないこと）
     const childLoss = calculateScore(
       sanmaHand,
       {
@@ -202,11 +202,34 @@ describe('高点法・切り上げ満貫・四麻/三麻配分', () => {
     );
     expect(childLoss.ok).toBe(true);
     if (childLoss.ok) {
-      expect(childLoss.result.payment.dealerPay).toBe(4150);
-      expect(childLoss.result.payment.nonDealerPay).toBe(2150);
+      expect(childLoss.result.payment.dealerPay).toBe(4100);
+      expect(childLoss.result.payment.nonDealerPay).toBe(2100);
       expect(childLoss.result.payment.baseWinPoints).toBe(6000);
-      expect(childLoss.result.payment.honbaBonus).toBe(300);
-      expect(childLoss.result.payment.totalPoints).toBe(6300);
+      expect(childLoss.result.payment.honbaBonus).toBe(200);
+      expect(childLoss.result.payment.totalPoints).toBe(6200);
+      expect(childLoss.result.payment.declarationText).toBe('2,000-4,000（2,100-4,100）');
+    }
+
+    // 子ロン（4翻30符 = 7,700点）・三麻本場 300 設定時は放銃者から +300 点で計 8,000 点
+    const childRon300 = calculateScore(
+      sanmaHand,
+      {
+        isDealer: false,
+        winType: 'ron',
+        roundWind: 'east',
+        seatWind: 'south',
+        riichi: 'riichi',
+        honba: 1,
+      },
+      { playerCount: 3, sanmaTsumoLoss: true, honbaPoints: 300 },
+    );
+    expect(childRon300.ok).toBe(true);
+    if (childRon300.ok) {
+      expect(childRon300.result.payment.baseWinPoints).toBe(7700);
+      expect(childRon300.result.payment.ronPay).toBe(8000);
+      expect(childRon300.result.payment.honbaBonus).toBe(300);
+      expect(childRon300.result.payment.totalPoints).toBe(8000);
+      expect(childRon300.result.payment.declarationText).toBe('7,700（8,000）');
     }
 
     // 子ツモ・ツモ損なし折半（本場 200）
@@ -232,7 +255,28 @@ describe('高点法・切り上げ満貫・四麻/三麻配分', () => {
       expect(childSplit.result.payment.totalPoints).toBe(8200);
     }
 
-    // 親ツモ・ツモ損なし折半（基本点2000 × 3 = 6000 オール）
+    // 親ツモ・ツモ損なし折半（本場 300 設定時も 100 点単位に切り上げて各家 +200 点）
+    const dealerSplit300 = calculateScore(
+      sanmaHand,
+      {
+        isDealer: true,
+        winType: 'tsumo',
+        roundWind: 'east',
+        seatWind: 'east',
+        riichi: 'riichi',
+        honba: 1,
+      },
+      { playerCount: 3, sanmaTsumoLoss: false, honbaPoints: 300 },
+    );
+    expect(dealerSplit300.ok).toBe(true);
+    if (dealerSplit300.ok) {
+      expect(dealerSplit300.result.payment.nonDealerPay).toBe(6200);
+      expect(dealerSplit300.result.payment.honbaBonus).toBe(400);
+      expect(dealerSplit300.result.payment.totalPoints).toBe(12400);
+      expect(dealerSplit300.result.payment.declarationText).toBe('6,000オール（6,200オール）');
+    }
+
+    // 親ツモ・ツモ損なし折半（0本場: 基本点2000 × 3 = 6000 オール）
     const dealerSplit = calculateScore(
       sanmaHand,
       {

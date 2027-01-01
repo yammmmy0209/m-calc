@@ -205,6 +205,12 @@ function validateContext(
         message: 'ロン和了では嶺上開花・海底摸月・天和・地和は設定できません。',
       };
     }
+    if (context.chankan && context.houtei) {
+      return {
+        code: 'INVALID_CONTEXT',
+        message: '槍槓と河底撈魚は同時に成立しません。',
+      };
+    }
   } else {
     if (context.chankan || context.houtei) {
       return {
@@ -212,13 +218,36 @@ function validateContext(
         message: 'ツモ和了では槍槓・河底撈魚は設定できません。',
       };
     }
+    if (context.rinshan && context.haitei) {
+      return {
+        code: 'INVALID_CONTEXT',
+        message: '嶺上開花と海底摸月は同時に成立しません。',
+      };
+    }
   }
 
-  if ((context.tenhou || context.chiihou) && hand.melds.length > 0) {
+  if (context.ippatsu && context.rinshan) {
     return {
       code: 'INVALID_CONTEXT',
-      message: '副露がある手牌では天和・地和は成立しません。',
+      message: '一発と嶺上開花は同時に成立しません（カンや北抜きで一発は消えます）。',
     };
+  }
+
+  const kitaCount = rule.playerCount === 3 ? (hand.kitaCount ?? 0) : 0;
+
+  if (context.tenhou || context.chiihou) {
+    if (hand.melds.length > 0 || kitaCount > 0) {
+      return {
+        code: 'INVALID_CONTEXT',
+        message: '副露や北抜きがある手牌では天和・地和は成立しません。',
+      };
+    }
+    if (riichi !== 'none' || context.ippatsu || context.rinshan || context.haitei) {
+      return {
+        code: 'INVALID_CONTEXT',
+        message: '天和・地和はリーチ・一発・嶺上開花・海底摸月と同時に成立しません。',
+      };
+    }
   }
   if (context.tenhou && !context.isDealer) {
     return {
@@ -236,7 +265,6 @@ function validateContext(
   const hasKan = hand.melds.some(
     (m) => m.type === 'minkan' || m.type === 'kakan' || m.type === 'ankan',
   );
-  const kitaCount = rule.playerCount === 3 ? (hand.kitaCount ?? 0) : 0;
   if (context.rinshan && !hasKan && kitaCount === 0) {
     return {
       code: 'INVALID_CONTEXT',
@@ -370,6 +398,16 @@ export function validateScoreInput(
   const kitaCount = rule.playerCount === 3 ? (hand.kitaCount ?? 0) : 0;
   for (let i = 0; i < kitaCount; i += 1) {
     const err = addCount('4z');
+    if (err !== null) return err;
+  }
+
+  // 王牌の表ドラ・裏ドラ表示牌も物理的な同種 4 枚上限に含めて検証する
+  for (const tile of hand.doraIndicators ?? []) {
+    const err = addCount(tile);
+    if (err !== null) return err;
+  }
+  for (const tile of hand.uraDoraIndicators ?? []) {
+    const err = addCount(tile);
     if (err !== null) return err;
   }
 

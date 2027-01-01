@@ -64,6 +64,19 @@ describe('入力バリデーション', () => {
     );
     expect(res4.ok).toBe(false);
     if (!res4.ok) expect(res4.error.code).toBe('TILE_COUNT_EXCEEDED');
+
+    // 手牌 4 枚（暗槓）＋ ドラ表示牌で同種 5 枚
+    const res5 = calculateScore(
+      {
+        closedTiles: ['2m', '3m', '4m', '3p', '4p', '5p', '6s', '7s', '9p', '9p'],
+        melds: [{ type: 'ankan', tiles: ['1z', '1z', '1z', '1z'] }],
+        winTile: '8s',
+        doraIndicators: ['1z'],
+      },
+      childRon,
+    );
+    expect(res5.ok).toBe(false);
+    if (!res5.ok) expect(res5.error.code).toBe('TILE_COUNT_EXCEEDED');
   });
 
   it('三麻で禁止牌（2m〜8m, 0m）とチーを拒否する', () => {
@@ -177,5 +190,53 @@ describe('入力バリデーション', () => {
     });
     expect(ippatsuNoRiichi.ok).toBe(false);
     if (!ippatsuNoRiichi.ok) expect(ippatsuNoRiichi.error.code).toBe('INVALID_CONTEXT');
+
+    // 同時成立しない特殊役（嶺上開花＋海底摸月、槍槓＋河底撈魚、一発＋嶺上開花、天和＋リーチ）
+    const handWithAnkan: HandInput = {
+      closedTiles: ['2m', '3m', '4m', '3p', '4p', '5p', '4s', '5s', '9m', '9m'],
+      melds: [{ type: 'ankan', tiles: ['1z', '1z', '1z', '1z'] }],
+      winTile: '6s',
+    };
+    const rinshanHaitei = calculateScore(handWithAnkan, {
+      isDealer: false,
+      winType: 'tsumo',
+      roundWind: 'east',
+      seatWind: 'south',
+      rinshan: true,
+      haitei: true,
+    });
+    expect(rinshanHaitei.ok).toBe(false);
+    if (!rinshanHaitei.ok) expect(rinshanHaitei.error.code).toBe('INVALID_CONTEXT');
+
+    const chankanHoutei = calculateScore(validHand, {
+      ...childRon,
+      chankan: true,
+      houtei: true,
+    });
+    expect(chankanHoutei.ok).toBe(false);
+    if (!chankanHoutei.ok) expect(chankanHoutei.error.code).toBe('INVALID_CONTEXT');
+
+    const ippatsuRinshan = calculateScore(handWithAnkan, {
+      isDealer: false,
+      winType: 'tsumo',
+      roundWind: 'east',
+      seatWind: 'south',
+      riichi: 'riichi',
+      ippatsu: true,
+      rinshan: true,
+    });
+    expect(ippatsuRinshan.ok).toBe(false);
+    if (!ippatsuRinshan.ok) expect(ippatsuRinshan.error.code).toBe('INVALID_CONTEXT');
+
+    const tenhouRiichi = calculateScore(validHand, {
+      isDealer: true,
+      winType: 'tsumo',
+      roundWind: 'east',
+      seatWind: 'east',
+      riichi: 'riichi',
+      tenhou: true,
+    });
+    expect(tenhouRiichi.ok).toBe(false);
+    if (!tenhouRiichi.ok) expect(tenhouRiichi.error.code).toBe('INVALID_CONTEXT');
   });
 });

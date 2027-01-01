@@ -81,6 +81,38 @@ describe('高点法・切り上げ満貫・四麻/三麻配分', () => {
       expect(on4.result.rank).toBe('mangan');
       expect(on4.result.payment.baseWinPoints).toBe(8000);
     }
+
+    // 60符3翻: 三暗刻(2) + ドラ1(1) / 副底20 + 門前ロン10 + 么九暗刻8×2 + 中張暗刻4 + 白雀頭2 = 52 → 60符
+    const hand3h60f: HandInput = {
+      closedTiles: ['1m', '1m', '1m', '9p', '9p', '9p', '2s', '2s', '2s', '4s', '5s', '5z', '5z'],
+      melds: [],
+      winTile: '6s',
+      doraIndicators: ['3s'], // 4s × 1
+    };
+    const childRonNoRiichi: RoundContext = {
+      isDealer: false,
+      winType: 'ron',
+      roundWind: 'east',
+      seatWind: 'south',
+    };
+
+    const off3 = calculateScore(hand3h60f, childRonNoRiichi, { kiriageMangan: false });
+    expect(off3.ok).toBe(true);
+    if (off3.ok) {
+      expect(off3.result.han).toBe(3);
+      expect(off3.result.fu).toBe(60);
+      expect(off3.result.rank).toBe('normal');
+      expect(off3.result.payment.baseWinPoints).toBe(7700);
+    }
+
+    const on3 = calculateScore(hand3h60f, childRonNoRiichi, { kiriageMangan: true });
+    expect(on3.ok).toBe(true);
+    if (on3.ok) {
+      expect(on3.result.han).toBe(3);
+      expect(on3.result.fu).toBe(60);
+      expect(on3.result.rank).toBe('mangan');
+      expect(on3.result.payment.baseWinPoints).toBe(8000);
+    }
   });
 
   it('四麻の親/子 × ツモ/ロン × 本場・供託が正しい', () => {

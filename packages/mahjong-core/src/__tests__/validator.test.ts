@@ -152,6 +152,18 @@ describe('入力バリデーション', () => {
     const res2 = calculateScore(noYaku, childRon);
     expect(res2.ok).toBe(false);
     if (!res2.ok) expect(res2.error.code).toBe('NO_YAKU');
+
+    // 三麻で赤ドラ＋抜きドラ（北）＋表ドラが計 6 翻あっても役が 1 つもなければ NO_YAKU
+    const sanmaDoraOnly: HandInput = {
+      closedTiles: ['1p', '2p', '3p', '4p', '0p', '6p', '9s', '9s', '1s', '3s'],
+      melds: [{ type: 'pon', tiles: ['9m', '9m', '9m'] }],
+      winTile: '2s',
+      doraIndicators: ['1m'], // 三麻 1m 表示 → 9m ドラ × 3
+      kitaCount: 2,
+    };
+    const res3 = calculateScore(sanmaDoraOnly, childRon, { playerCount: 3 });
+    expect(res3.ok).toBe(false);
+    if (!res3.ok) expect(res3.error.code).toBe('NO_YAKU');
   });
 
   it('場況コンテキストの矛盾を拒否する', () => {
@@ -238,5 +250,22 @@ describe('入力バリデーション', () => {
     });
     expect(tenhouRiichi.ok).toBe(false);
     if (!tenhouRiichi.ok) expect(tenhouRiichi.error.code).toBe('INVALID_CONTEXT');
+
+    // 三人打ちで存在しない北家（seatWind: 'north'）を指定した場合は拒否する
+    const sanmaValidHand: HandInput = {
+      closedTiles: ['1p', '2p', '3p', '4p', '5p', '6p', '2s', '3s', '4s', '6s', '7s', '9m', '9m'],
+      melds: [],
+      winTile: '8s',
+    };
+    const sanmaNorthSeat = calculateScore(
+      sanmaValidHand,
+      {
+        ...childRon,
+        seatWind: 'north',
+      },
+      { playerCount: 3 },
+    );
+    expect(sanmaNorthSeat.ok).toBe(false);
+    if (!sanmaNorthSeat.ok) expect(sanmaNorthSeat.error.code).toBe('INVALID_CONTEXT');
   });
 });

@@ -182,6 +182,12 @@ function validateContext(
       message: '子の場合、自風は東以外にしてください。',
     };
   }
+  if (rule.playerCount === 3 && context.seatWind === 'north') {
+    return {
+      code: 'INVALID_CONTEXT',
+      message: '三人打ちでは自風に北（北家）は指定できません。',
+    };
+  }
 
   const isMenzen = hand.melds.every((m) => m.type === 'ankan');
   const riichi = context.riichi ?? 'none';

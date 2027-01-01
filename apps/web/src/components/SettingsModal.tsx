@@ -13,6 +13,14 @@ import {
 import { cn } from '../utils/cn.js';
 import { HelpTip } from './HelpTip.js';
 
+/** AGPL-3.0 のソースコード提供要件に基づく GitHub リポジトリ情報 */
+export const SOURCE_REPOSITORY = {
+  licenseName: 'GNU Affero General Public License v3.0 (AGPL-3.0)',
+  licenseShortName: 'AGPL-3.0',
+  licenseUrl: 'https://www.gnu.org/licenses/agpl-3.0.html',
+  repositoryUrl: 'https://github.com/yammmmy0209/m-calc',
+} as const;
+
 export interface SettingsModalProps {
   readonly open: boolean;
   readonly rule: RuleConfig;
@@ -354,7 +362,7 @@ export function SettingsModal({
             </div>
           </section>
 
-          {/* このアプリについて / ライセンス（CC BY 4.0 帰属表記・PWA キャッシュ情報） */}
+          {/* このアプリについて / ライセンス（AGPL-3.0 ソース提供・CC BY 4.0 帰属表記・PWA キャッシュ情報） */}
           <section
             className="space-y-2.5 text-xs leading-relaxed text-stone-600"
             aria-label="このアプリについてとライセンス"
@@ -398,6 +406,40 @@ export function SettingsModal({
                     {cacheMessage}
                   </p>
                 )}
+              </div>
+
+              <div className="p-3.5">
+                <p className="font-semibold text-stone-900">
+                  ソースコード・ライセンス（{SOURCE_REPOSITORY.licenseShortName}）
+                </p>
+                <p className="mt-1 text-pretty">
+                  本アプリのソースコードおよび認識モデル（Ultralytics YOLO11 ベース）は{' '}
+                  {SOURCE_REPOSITORY.licenseShortName} のもとで公開しています。ソースコードは以下の GitHub リポジトリから取得できます。
+                </p>
+                <ul className="mt-2 list-disc space-y-1 pl-4">
+                  <li>
+                    ライセンス:{' '}
+                    <a
+                      href={SOURCE_REPOSITORY.licenseUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="font-medium text-emerald-800 underline underline-offset-2 hover:text-emerald-950"
+                    >
+                      {SOURCE_REPOSITORY.licenseName}
+                    </a>
+                  </li>
+                  <li className="break-all">
+                    ソースコード（GitHub）:{' '}
+                    <a
+                      href={SOURCE_REPOSITORY.repositoryUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="text-emerald-800 underline underline-offset-2 hover:text-emerald-950"
+                    >
+                      {SOURCE_REPOSITORY.repositoryUrl}
+                    </a>
+                  </li>
+                </ul>
               </div>
 
               <div className="p-3.5">

@@ -16,7 +16,10 @@ import {
 } from '../adapters/modelCacheAdapter.js';
 import { getModelCacheName } from '../adapters/onnxWebDetector.js';
 import { loadRuleConfig, saveRuleConfig } from '../adapters/storageAdapter.js';
-import { SETTINGS_RULE_PRESETS } from '../components/SettingsModal.js';
+import {
+  SETTINGS_RULE_PRESETS,
+  SOURCE_REPOSITORY,
+} from '../components/SettingsModal.js';
 
 /** テスト用インメモリ CacheStorage モック */
 function createMemoryCacheStorage(): CacheStorage {
@@ -363,5 +366,15 @@ describe('M4 バックグラウンドモデルキャッシュ＆詳細ローカ�
         value: prevWindow,
       });
     }
+  });
+
+  it('AGPL-3.0 ソース提供要件として GitHub リポジトリ URL とライセンス情報を公開している', () => {
+    expect(SOURCE_REPOSITORY.licenseShortName).toBe('AGPL-3.0');
+    expect(SOURCE_REPOSITORY.licenseUrl).toBe(
+      'https://www.gnu.org/licenses/agpl-3.0.html',
+    );
+    expect(SOURCE_REPOSITORY.repositoryUrl).toBe(
+      'https://github.com/yammmmy0209/m-calc',
+    );
   });
 });
